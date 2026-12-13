@@ -10,12 +10,16 @@
 		2B720F522F4D7DC60069FE07 /* RecipeParserCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B720F502F4D7DC60069FE07 /* RecipeParserCore.swift */; };
 		5DF0A11E00000000000000A2 /* RecipePDFReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000A1 /* RecipePDFReader.swift */; };
 		5DF0A11E00000000000000C2 /* RecipeTextImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000C1 /* RecipeTextImporter.swift */; };
+		5DF0A11E00000000000001A2 /* PendingRecipes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000001A1 /* PendingRecipes.swift */; };
 		5DF0A11E00000000000000A3 /* RecipePDFReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000A1 /* RecipePDFReader.swift */; };
 		5DF0A11E00000000000000C3 /* RecipeTextImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000C1 /* RecipeTextImporter.swift */; };
+		5DF0A11E00000000000001A3 /* PendingRecipes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000001A1 /* PendingRecipes.swift */; };
 		5DF0A11E00000000000000A4 /* RecipePDFReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000A1 /* RecipePDFReader.swift */; };
 		5DF0A11E00000000000000C4 /* RecipeTextImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000C1 /* RecipeTextImporter.swift */; };
+		5DF0A11E00000000000001A4 /* PendingRecipes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000001A1 /* PendingRecipes.swift */; };
 		5DF0A11E00000000000000B2 /* RecipePDFReaderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000B1 /* RecipePDFReaderTests.swift */; };
 		5DF0A11E00000000000000D2 /* RecipeTextImporterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000D1 /* RecipeTextImporterTests.swift */; };
+		5DF0A11E00000000000001B2 /* PendingRecipesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000001B1 /* PendingRecipesTests.swift */; };
 		5DF0A11E00000000000000E2 /* ImportLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000E1 /* ImportLinkTests.swift */; };
 		5DF0A11E00000000000000F2 /* ImportLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DF0A11E00000000000000F1 /* ImportLink.swift */; };
 		2B720F532F4D7DC60069FE07 /* RecipeParserCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B720F502F4D7DC60069FE07 /* RecipeParserCore.swift */; };
@@ -98,6 +102,7 @@
 		2B720F502F4D7DC60069FE07 /* RecipeParserCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipeParserCore.swift; sourceTree = "<group>"; };
 		5DF0A11E00000000000000A1 /* RecipePDFReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipePDFReader.swift; sourceTree = "<group>"; };
 		5DF0A11E00000000000000C1 /* RecipeTextImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipeTextImporter.swift; sourceTree = "<group>"; };
+		5DF0A11E00000000000001A1 /* PendingRecipes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PendingRecipes.swift; sourceTree = "<group>"; };
 		543D3101572A923451D77D4D /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		5C38762D6DE52788DB169B7C /* CookbookFolders.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CookbookFolders.swift; path = Cookbook/Services/CookbookFolders.swift; sourceTree = SOURCE_ROOT; };
 		99965210B2E197AAC6702F05 /* CookbookTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CookbookTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -109,6 +114,7 @@
 		C00C0DE000000000000000B3 /* CookIntroTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CookIntroTests.swift; sourceTree = "<group>"; };
 		5DF0A11E00000000000000B1 /* RecipePDFReaderTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecipePDFReaderTests.swift; sourceTree = "<group>"; };
 		5DF0A11E00000000000000D1 /* RecipeTextImporterTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RecipeTextImporterTests.swift; sourceTree = "<group>"; };
+		5DF0A11E00000000000001B1 /* PendingRecipesTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PendingRecipesTests.swift; sourceTree = "<group>"; };
 		5DF0A11E00000000000000E1 /* ImportLinkTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImportLinkTests.swift; sourceTree = "<group>"; };
 		5DF0A11E00000000000000F1 /* ImportLink.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ImportLink.swift; path = Cookbook/Services/ImportLink.swift; sourceTree = SOURCE_ROOT; };
 		C00C0DE000000000000000B4 /* CookIntro.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = CookIntro.swift; path = Cookbook/Services/CookIntro.swift; sourceTree = SOURCE_ROOT; };
@@ -249,6 +255,7 @@
 				C00C0DE000000000000000B9 /* RecipeParserTests.swift */,
 				5DF0A11E00000000000000B1 /* RecipePDFReaderTests.swift */,
 				5DF0A11E00000000000000D1 /* RecipeTextImporterTests.swift */,
+				5DF0A11E00000000000001B1 /* PendingRecipesTests.swift */,
 				5DF0A11E00000000000000E1 /* ImportLinkTests.swift */,
 				E7B5C77427C3F100E839E57B /* CookbookFoldersTests.swift */,
 			);
@@ -289,6 +296,7 @@
 				2B720F502F4D7DC60069FE07 /* RecipeParserCore.swift */,
 				5DF0A11E00000000000000A1 /* RecipePDFReader.swift */,
 				5DF0A11E00000000000000C1 /* RecipeTextImporter.swift */,
+				5DF0A11E00000000000001A1 /* PendingRecipes.swift */,
 				DD0000000000000000000010 /* CookTimerAlarm.swift */,
 			);
 			path = Shared;
@@ -526,6 +534,7 @@
 				2B720F522F4D7DC60069FE07 /* RecipeParserCore.swift in Sources */,
 				5DF0A11E00000000000000A2 /* RecipePDFReader.swift in Sources */,
 				5DF0A11E00000000000000C2 /* RecipeTextImporter.swift in Sources */,
+				5DF0A11E00000000000001A2 /* PendingRecipes.swift in Sources */,
 				DD0000000000000000000011 /* CookTimerAlarm.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -537,6 +546,7 @@
 				2B720F532F4D7DC60069FE07 /* RecipeParserCore.swift in Sources */,
 				5DF0A11E00000000000000A3 /* RecipePDFReader.swift in Sources */,
 				5DF0A11E00000000000000C3 /* RecipeTextImporter.swift in Sources */,
+				5DF0A11E00000000000001A3 /* PendingRecipes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -579,8 +589,10 @@
 				F8F63616CBF0C40478ED1536 /* RecipeParserCore.swift in Sources */,
 				5DF0A11E00000000000000A4 /* RecipePDFReader.swift in Sources */,
 				5DF0A11E00000000000000C4 /* RecipeTextImporter.swift in Sources */,
+				5DF0A11E00000000000001A4 /* PendingRecipes.swift in Sources */,
 				5DF0A11E00000000000000B2 /* RecipePDFReaderTests.swift in Sources */,
 				5DF0A11E00000000000000D2 /* RecipeTextImporterTests.swift in Sources */,
+				5DF0A11E00000000000001B2 /* PendingRecipesTests.swift in Sources */,
 				5DF0A11E00000000000000E2 /* ImportLinkTests.swift in Sources */,
 				5DF0A11E00000000000000F2 /* ImportLink.swift in Sources */,
 			);
