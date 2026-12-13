@@ -130,14 +130,15 @@ struct CookbookApp: App {
             recipeStore.pendingCookStep = request
             return
         }
-        // Handle cookbook://import?url=<encoded-url>
-        guard url.scheme == "cookbook",
-              url.host == "import",
-              let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let urlParam = components.queryItems?.first(where: { $0.name == "url" })?.value else {
-            return
+        // cookbook://import?url=<page> or ?text=<recipe>, both into the preview
+        switch ImportLink.parse(url) {
+        case .page(let page):
+            recipeStore.pendingImportURL = page
+        case .text(let text):
+            recipeStore.pendingImportText = PendingRecipeText(text: text)
+        case nil:
+            break
         }
-        recipeStore.pendingImportURL = urlParam
     }
 
     private func checkForSharedURL() {
