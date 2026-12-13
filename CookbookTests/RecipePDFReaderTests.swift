@@ -178,6 +178,56 @@ final class RecipePDFReaderTests: XCTestCase {
         ])
     }
 
+    func testReadsACookbookPageThatNamesItsIngredientsInsideItsSteps() throws {
+        let lines = [
+            "Veggie Paté",
+            "A delicious main course for a festive meal.",
+            "Preparation time: 35 minutes",
+            "Baking time: 50–60 minutes",
+            "Serves: 6–8",
+            "Preheat oven to 350°",
+            "Place in food processor:",
+            "    ¾ cup onion, cut into crescents",
+            "    3 cloves garlic, peeled",
+            "Pulse until chopped coarsely. Add:",
+            "    1 cup sunflower seeds",
+            "Pulse until well combined and chopped finely. Put mixture into a large",
+            "bowl. Add and mix until well combined:",
+            "    1 large russet potato peeled and grated",
+            "    ½ cup whole wheat flour",
+            "    1 tablespoon Dijon mustard",
+            "Pour into oiled 9\" x 5\" loaf pan. Cover with foil and bake at 350° for",
+            "30 minutes. Uncover and continue baking 20–30 minutes until golden on top.",
+            "Serving ideas: Serve with Apricot Dijon Sauce or Golden Gravy.",
+        ]
+        var placed = lines.enumerated().map { index, line -> (String, CGFloat, CGFloat) in
+            let indent: CGFloat = line.hasPrefix("    ") ? 90 : 72
+            return (line.trimmingCharacters(in: .whitespaces), indent, 700 - CGFloat(index) * 14)
+        }
+        placed.append(("72", 72, 30))   // the page number, in the bottom margin
+        let recipe = try RecipePDFReader.importRecipe(from: makePDF(placed), fileName: "scan.pdf")
+
+        XCTAssertEqual(recipe.title, "Veggie Paté")
+        XCTAssertEqual(recipe.prepDuration, 35 * 60)
+        XCTAssertEqual(recipe.cookDuration, 60 * 60)
+        XCTAssertEqual(recipe.ingredients, [
+            "¾ cup onion, cut into crescents", "3 cloves garlic, peeled", "1 cup sunflower seeds",
+            "1 large russet potato peeled and grated", "½ cup whole wheat flour", "1 tablespoon Dijon mustard",
+        ])
+        XCTAssertEqual(recipe.directions, [
+            "Preheat oven to 350°",
+            "Place in food processor: ¾ cup onion, cut into crescents; 3 cloves garlic, peeled.",
+            "Pulse until chopped coarsely. Add: 1 cup sunflower seeds.",
+            "Pulse until well combined and chopped finely. Put mixture into a large bowl. "
+                + "Add and mix until well combined: 1 large russet potato peeled and grated; "
+                + "½ cup whole wheat flour; 1 tablespoon Dijon mustard.",
+            "Pour into oiled 9\" x 5\" loaf pan. Cover with foil and bake at 350° for 30 minutes. "
+                + "Uncover and continue baking 20–30 minutes until golden on top.",
+        ])
+        XCTAssertEqual(recipe.notes, "A delicious main course for a festive meal.\n\nServes: 6–8\n\n"
+                       + "Serving ideas: Serve with Apricot Dijon Sauce or Golden Gravy.")
+    }
+
     func testNotAPDF() {
         XCTAssertThrowsError(try RecipePDFReader.importRecipe(from: Data("<html></html>".utf8), fileName: "page.pdf")) { error in
             XCTAssertEqual(error as? RecipePDFReader.ReadError, .unreadable)
