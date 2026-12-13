@@ -149,3 +149,47 @@ footer p { margin: 4px 0 0; }
 .site:first-child { border-top: 0; }
 .site-name { font-weight: 700; }
 .site-note { margin-top: 2px; font-size: 15px; color: #55565C; }
+
+/* ─── Add a recipe (add.html) ─── */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0 0;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: #34353B;
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.pill:hover { background: var(--ink); color: #fff; }
+.pill:active { transform: scale(0.97); }
+.pill.secondary { background: #fff; color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.pill.secondary:hover { background: #fff; box-shadow: 0 0 0 1px rgba(22, 23, 27, 0.25); }
+
+.recipe-text {
+  margin: 22px 0 0;
+  padding: 18px 20px;
+  max-height: 60vh;
+  overflow: auto;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+  font: 15px/1.5 ui-monospace, "SF Mono", Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
