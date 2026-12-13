@@ -74,6 +74,11 @@ struct CookbookApp: App {
                     recipeStore.shouldShowURLImport = true
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+
+                Button("New Recipe from Clipboard") {
+                    // An empty clipboard opens the sheet with its own message
+                    recipeStore.pendingImportText = PendingRecipeText(text: Clipboard.text ?? "")
+                }
             }
 
             CommandMenu("View") {
@@ -116,6 +121,11 @@ struct CookbookApp: App {
     }
 
     private func handleIncomingURL(_ url: URL) {
+        // A file opened with Cookbo from Files, Finder or another app
+        if url.isFileURL {
+            recipeStore.openRecipeFile(url)
+            return
+        }
         if let request = CookStepRequest(url: url) {
             recipeStore.pendingCookStep = request
             return
