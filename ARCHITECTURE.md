@@ -322,6 +322,29 @@ The optional format and prompt (`RecipeTextImporter.assistantPrompt`)
 are on `docs/assistants.html` and `docs/llms.txt`. A link to `cookbo.app/add#text=` opens `docs/add.html`,
 which hands the text to the app as `cookbook://import?text=`.
 
+### Reading a Recipe from Photos
+
+```
+PhotosPicker (Add from Photo, shown only when SystemLanguageModel is available)
+        ↓
+PhotoRecipeImporter.recognizeText: Vision, each line with its other readings
+        ↓
+A page that names its ingredients inside its steps → RecipeTextImporter.wovenRecipe
+  otherwise, per page: OnDevicePhotoReader (guided generation) → PhotoRecipeDraft
+        ↓
+PhotoRecipeAssembler: finds every ingredient, step and note on the page and
+  keeps the page's words; marks unsure fractions; picks up ingredients the
+  model left out; groups, steps and notes in the page's order
+        ↓
+ImportRecipeFromURLView preview, with the photos and the marked lines
+```
+
+The model only decides what each part of the page is. Its wording is never
+kept: a word it added is dropped, one it left out comes back, and a line that
+isn't on the page is marked to check. Vision often reads ¾ as ¼, but then
+offers the ¾ reading as an alternative, so a line whose readings disagree
+about a fraction is marked.
+
 ### Syncing via iCloud
 
 ```

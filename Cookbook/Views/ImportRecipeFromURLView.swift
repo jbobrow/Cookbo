@@ -1,4 +1,5 @@
 import SwiftUI
+import ImageIO
 #if os(macOS)
 import AppKit
 #else
@@ -61,23 +62,37 @@ struct ImportRecipeFromURLView: View {
     @State private var errorMessage: String?
     @State private var parsedRecipe: RecipeURLImporter.ParsedRecipe?
     @State private var previewImageData: Data?
+    /// The page being read from the photos, while they're read.
+    @State private var readingPage: Int?
+    /// Ingredients and steps read from photos to check against them.
+    @State private var toCheck: Set<String> = []
+    @State private var enlargedPhoto: PhotoPage?
     private let initialPDF: URL?
     private let initialText: PendingRecipeText?
+    /// Kept as the sheet opened with them, however the list behind it changes.
+    @State private var initialPhotos: [Data]
 
     /// `initialPDF` is a file already picked or opened. `initialText` is
     /// recipe text from the clipboard, a picked file or an opened one.
-    init(initialURL: String = "", initialPDF: URL? = nil, initialText: PendingRecipeText? = nil) {
+    /// `initialPhotos` are photos of cookbook pages, read in order.
+    init(initialURL: String = "", initialPDF: URL? = nil, initialText: PendingRecipeText? = nil,
+         initialPhotos: [Data] = []) {
         _urlString = State(initialValue: initialURL)
         self.initialPDF = initialPDF
         self.initialText = initialText
+        _initialPhotos = State(initialValue: initialPhotos)
     }
 
     var body: some View {
         NavigationStack {
             Form {
-                urlInputSection
-                if parsedRecipe == nil {
-                    assistantSection
+                if initialPhotos.isEmpty {
+                    urlInputSection
+                    if parsedRecipe == nil {
+                        assistantSection
+                    }
+                } else {
+                    photosSection
                 }
                 if let error = errorMessage {
                     errorSection(error)
@@ -124,7 +139,12 @@ struct ImportRecipeFromURLView: View {
                     importPDF(.success(initialPDF))
                 } else if let initialText, parsedRecipe == nil {
                     importText(initialText)
+                } else if !initialPhotos.isEmpty, parsedRecipe == nil, readingPage == nil {
+                    importPhotos()
                 }
+            }
+            .sheet(item: $enlargedPhoto) { page in
+                PhotoPageView(data: initialPhotos[page.id])
             }
         }
     }
@@ -158,6 +178,57 @@ struct ImportRecipeFromURLView: View {
         } footer: {
             Text("Copy a recipe from your AI assistant, then choose Add from Clipboard. Or share its reply to Cookbo.")
         }
+    }
+
+    /// The photos being read, and how the read is going.
+    private var photosSection: some View {
+        Section {
+            if let readingPage {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(initialPhotos.count > 1
+                         ? "Reading page \(readingPage + 1) of \(initialPhotos.count)…"
+                         : "Reading the recipe…")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(initialPhotos.indices, id: \.self) { index in
+                        Button(action: { enlargedPhoto = PhotoPage(id: index) }) {
+                            if let thumbnail = Self.image(from: initialPhotos[index], maxPixelSize: 360) {
+                                Image(decorative: thumbnail, scale: 1)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 90, height: 120)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(initialPhotos.count > 1 ? "Page \(index + 1)" : "Photo")
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text(initialPhotos.count > 1 ? "Photos" : "Photo")
+        } footer: {
+            if readingPage != nil {
+                Text("Reading a page takes up to half a minute, all on this device.")
+            } else if !toCheck.isEmpty {
+                Text("Lines marked \(Image(systemName: "exclamationmark.triangle.fill")) may have been misread, often a ¼ for a ¾. Tap the photo to check them, and fix any after saving.")
+            }
+        }
+    }
+
+    /// A photo scaled down and turned upright, for showing.
+    static func image(from data: Data, maxPixelSize: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ] as CFDictionary)
     }
 
     private var fetchButton: some View {
@@ -227,11 +298,25 @@ struct ImportRecipeFromURLView: View {
                             .foregroundColor(.secondary)
                     }
                     ForEach(group.ingredients, id: \.self) { ingredient in
-                        Text(ingredient)
-                            .font(.subheadline)
+                        checkable(ingredient)
                     }
                 }
             }
+        }
+    }
+
+    /// A line read from a photo, marked when it's worth checking against it.
+    @ViewBuilder
+    private func checkable(_ text: String) -> some View {
+        if toCheck.contains(text) {
+            Label {
+                Text(text).font(.subheadline)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+            .accessibilityHint("May be misread. Check it against the photo.")
+        } else {
+            Text(text).font(.subheadline)
         }
     }
 
@@ -243,8 +328,7 @@ struct ImportRecipeFromURLView: View {
                     HStack(alignment: .top, spacing: 8) {
                         Text("\(index + 1).")
                             .foregroundColor(.secondary)
-                        Text(step)
-                            .font(.subheadline)
+                        checkable(step)
                     }
                 }
             }
@@ -307,6 +391,26 @@ struct ImportRecipeFromURLView: View {
             parsedRecipe = try RecipePDFReader.importRecipe(from: data, fileName: url.lastPathComponent)
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Photos of cookbook pages, read on this device.
+    private func importPhotos() {
+        errorMessage = nil
+        parsedRecipe = nil
+        previewImageData = nil
+        readingPage = 0
+        Task {
+            do {
+                let result = try await PhotoRecipeImporter.importRecipe(from: initialPhotos) { page in
+                    readingPage = page
+                }
+                toCheck = result.toCheck
+                parsedRecipe = result.recipe
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            readingPage = nil
         }
     }
 
@@ -378,4 +482,53 @@ struct ImportRecipeFromURLView: View {
 #Preview {
     ImportRecipeFromURLView()
         .environmentObject(RecipeStore())
+}
+
+/// A photo's place in the list, for showing it full size.
+private struct PhotoPage: Identifiable {
+    let id: Int
+}
+
+/// A photographed page, full size, to check what was read from it.
+/// Pinch or double-tap to zoom.
+private struct PhotoPageView: View {
+    let data: Data
+    @Environment(\.dismiss) private var dismiss
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { geometry in
+                ScrollView([.horizontal, .vertical]) {
+                    if let image = ImportRecipeFromURLView.image(from: data, maxPixelSize: 3000) {
+                        Image(decorative: image, scale: 1)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: geometry.size.width * min(4, max(1, zoom * pinch)))
+                    }
+                }
+                .gesture(
+                    MagnifyGesture()
+                        .updating($pinch) { value, state, _ in state = value.magnification }
+                        .onEnded { value in zoom = min(4, max(1, zoom * value.magnification)) }
+                )
+                .onTapGesture(count: 2) {
+                    withAnimation { zoom = zoom > 1 ? 1 : 2.5 }
+                }
+            }
+            .navigationTitle("Photo")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 640)
+        #endif
+    }
 }

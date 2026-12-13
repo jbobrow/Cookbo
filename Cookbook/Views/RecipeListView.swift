@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import UniformTypeIdentifiers
 
 #if os(iOS)
@@ -25,6 +26,8 @@ struct RecipeListView: View {
     @State private var showingImportCookbookSheet = false
     @State private var showingURLImport = false
     @State private var showingFilePicker = false
+    @State private var showingPhotoPicker = false
+    @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var clipboardMayHoldRecipe = false
     @State private var showingSettings = false
     @State private var showingCookbookSwitcher = false
@@ -646,6 +649,7 @@ struct RecipeListView: View {
                             .hidden()
                     )
                     .background { filePicker }
+                    .background { photoPicker }
             } else {
                 ICloudSetupView()
             }
@@ -657,12 +661,14 @@ struct RecipeListView: View {
             ImportRecipeFromURLView(
                 initialURL: store.pendingImportURL ?? "",
                 initialPDF: store.pendingImportPDF,
-                initialText: store.pendingImportText
+                initialText: store.pendingImportText,
+                initialPhotos: store.pendingImportPhotos ?? []
             )
             .onDisappear {
                 store.pendingImportURL = nil
                 store.pendingImportPDF = nil
                 store.pendingImportText = nil
+                store.pendingImportPhotos = nil
             }
         }
         .onChange(of: store.pendingCookStep) { _, _ in openPendingCookLink() }
@@ -914,6 +920,18 @@ struct RecipeListView: View {
             }
     }
 
+    /// Add from Photo picks up to four photos of cookbook pages, in order.
+    private var photoPicker: some View {
+        Color.clear
+            .photosPicker(isPresented: $showingPhotoPicker, selection: $pickedPhotos,
+                          maxSelectionCount: PhotoRecipeImporter.maxPhotos,
+                          selectionBehavior: .ordered, matching: .images)
+            .onChange(of: pickedPhotos) { _, items in loadPickedPhotos(items) }
+            .onChange(of: store.pendingImportPhotos?.count) { _, count in
+                if count != nil { showingURLImport = true }
+            }
+    }
+
     @ViewBuilder
     private var addMenuItems: some View {
         Button(action: { showingAddRecipe = true }) {
@@ -935,6 +953,25 @@ struct RecipeListView: View {
             Button(action: addFromClipboard) {
                 Label("Add from Clipboard", systemImage: "doc.on.clipboard")
             }
+        }
+        // Only where Apple's on-device model can sort what the photo shows
+        if PhotoRecipeImporter.isAvailable {
+            Button(action: { showingPhotoPicker = true }) {
+                Label("Add from Photo", systemImage: "camera")
+            }
+        }
+    }
+
+    /// The picked photos, in the order picked, for the import sheet.
+    private func loadPickedPhotos(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        pickedPhotos = []
+        Task {
+            var photos: [Data] = []
+            for item in items {
+                if let data = try? await item.loadTransferable(type: Data.self) { photos.append(data) }
+            }
+            if !photos.isEmpty { store.pendingImportPhotos = photos }
         }
     }
 

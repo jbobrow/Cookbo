@@ -1,0 +1,446 @@
+import Foundation
+
+/// A line of text read off a photo, with the other readings the text
+/// recognizer offered for it.
+nonisolated struct RecognizedLine: Equatable, Sendable {
+    var text: String
+    var alternatives: [String] = []
+    /// The text's height as a share of the photo's, to tell the title apart.
+    var height: Double = 0
+}
+
+/// What the on-device model wrote for one photographed page. Its wording is
+/// never used as it stands: the assembler finds each part on the page and
+/// keeps the page's words.
+struct PhotoRecipeDraft: Equatable {
+    struct Group: Equatable {
+        var name: String
+        var ingredients: [String]
+    }
+
+    var title = ""
+    var servings = ""
+    var prepTime = ""
+    var cookTime = ""
+    var ingredientGroups: [Group] = []
+    var steps: [String] = []
+    var notes: [String] = []
+}
+
+/// A recipe read from photos, and the ingredients and steps to check against
+/// them: where the text recognizer wasn't sure of a fraction, where a line
+/// couldn't be found on the page, or where an ingredient the model left out
+/// was picked up from the page.
+struct PhotoRecipe {
+    var recipe: RecipeTextImporter.ParsedRecipe
+    var toCheck: Set<String>
+}
+
+/// Puts a recipe together from the model's drafts and the text on the pages.
+/// The model decides what is an ingredient, a step or a note; the words come
+/// from the page, so nothing is reworded or made up along the way.
+enum PhotoRecipeAssembler {
+
+    // MARK: - Pages and drafts
+
+    static func recipe(from pages: [(lines: [RecognizedLine], draft: PhotoRecipeDraft)]) -> PhotoRecipe {
+        var title = ""
+        var prep: TimeInterval = 0
+        var cook: TimeInterval = 0
+        var groups: [RecipeTextImporter.IngredientGroup] = []
+        var steps: [String] = []
+        var notes: [String] = []
+        var toCheck = Set<String>()
+
+        for (lines, draft) in pages {
+            var page = Page(lines: lines)
+            if title.isEmpty { title = cleanTitle(draft.title) }
+            // Only a time the page labels as such, not one from inside a step
+            if prep == 0 { prep = page.labeledTime(draft.prepTime, labels: ["prep"]) }
+            if cook == 0 { cook = page.labeledTime(draft.cookTime, labels: ["cook", "bak"]) }
+            if !draft.servings.isEmpty, page.contains(draft.servings) { notes.append(draft.servings) }
+
+            // Ingredients first, so a step can't take their words
+            var placed: [(position: Int, name: String, text: String)] = []
+            for group in draft.ingredientGroups {
+                // A group name the model made up, such as "Main", isn't kept
+                let name = page.hasLine(group.name) ? group.name : ""
+                for ingredient in group.ingredients {
+                    guard let found = page.find(ingredient, kind: .ingredient) else { continue }
+                    placed.append((found.position, name, found.text))
+                    if found.toCheck { toCheck.insert(found.text) }
+                }
+            }
+            var pageSteps: [Found] = []
+            for step in draft.steps {
+                guard let found = page.find(step, kind: .step), !isHeading(found.text) else { continue }
+                pageSteps.append(found)
+                if found.toCheck { toCheck.insert(found.text) }
+            }
+            var pageNotes: [Found] = []
+            for note in draft.notes {
+                guard let found = page.find(note, kind: .note), !isHeading(found.text) else { continue }
+                pageNotes.append(found)
+            }
+            // An ingredient the model left out: a line that starts with an
+            // amount and nothing else took, under the heading above it
+            for leftover in page.leftoverIngredients() {
+                placed.append((leftover.position, leftover.group, leftover.text))
+                toCheck.insert(leftover.text)
+            }
+
+            // Groups in the order the page shows them
+            for item in placed.sorted(by: { $0.position < $1.position }) {
+                if let last = groups.last, last.name == item.name {
+                    groups[groups.count - 1].ingredients.append(item.text)
+                } else {
+                    groups.append(.init(name: item.name, ingredients: [item.text]))
+                }
+            }
+            // Steps and notes in the order the page shows them, too
+            steps += pageSteps.sorted { $0.position < $1.position }.map(\.text)
+            notes += pageNotes.sorted { $0.position < $1.position }.map(\.text)
+        }
+
+        let recipe = RecipeTextImporter.ParsedRecipe(
+            title: title.isEmpty ? "Untitled Recipe" : title,
+            ingredientGroups: groups,
+            directions: steps,
+            sourceURL: "",
+            imageURL: nil,
+            prepDuration: prep,
+            cookDuration: cook,
+            notes: notes.joined(separator: "\n\n")
+        )
+        return PhotoRecipe(recipe: recipe, toCheck: toCheck)
+    }
+
+    /// The ingredients and steps of a recipe read some other way, such as a
+    /// page that names its ingredients inside its steps, that sit on lines
+    /// where the recognizer wasn't sure of a fraction.
+    static func toCheck(in recipe: RecipeTextImporter.ParsedRecipe, lines: [RecognizedLine]) -> Set<String> {
+        let page = Page(lines: lines)
+        let items = recipe.ingredients + recipe.directions
+        return Set(items.filter { page.hasUnsureFraction(in: $0) || hasOddAmount($0) })
+    }
+
+    private static let smallWords: Set<String> = ["a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"]
+
+    /// "* Veggie Paté" → "Veggie Paté"; "HARISSA-ROASTED CARROT AND WHITE
+    /// BEAN DIP" → "Harissa-Roasted Carrot and White Bean Dip".
+    static func cleanTitle(_ title: String) -> String {
+        var title = String(title.drop { !$0.isLetter && !$0.isNumber })
+            .replacingOccurrences(of: #"\s*/\s*|\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if title.contains(where: \.isLetter), !title.contains(where: \.isLowercase) {
+            let words = title.lowercased().split(separator: " ").enumerated().map { index, word -> String in
+                if index > 0, smallWords.contains(String(word)) { return String(word) }
+                return word.split(separator: "-", omittingEmptySubsequences: false)
+                    .map { $0.prefix(1).uppercased() + $0.dropFirst() }
+                    .joined(separator: "-")
+            }
+            title = words.joined(separator: " ")
+        }
+        return title
+    }
+
+    /// A short line in capitals is a heading, such as a chapter name or a
+    /// sidebar's title, not a step or a note.
+    static func isHeading(_ text: String) -> Bool {
+        text.split(whereSeparator: \.isWhitespace).count <= 4
+            && text.contains(where: \.isLetter) && !text.contains(where: \.isLowercase)
+    }
+
+    // MARK: - A page's words
+
+    enum Kind { case ingredient, step, note }
+
+    struct Found {
+        var text: String
+        var toCheck: Bool
+        /// Where on the page it starts, to keep the page's order.
+        var position: Int
+    }
+
+    /// The words on a page in reading order, each knowing its line, and
+    /// which of them an earlier part of the recipe already took.
+    struct Page {
+        struct Word {
+            var text: String
+            var key: String
+            var lines: [Int]
+        }
+
+        let lines: [RecognizedLine]
+        var words: [Word] = []
+        var unsureLines: Set<Int> = []
+        private var taken: [Bool] = []
+
+        init(lines: [RecognizedLine]) {
+            self.lines = lines
+            for (index, line) in lines.enumerated() {
+                let pieces = line.text.split(whereSeparator: \.isWhitespace).map(String.init)
+                for (position, piece) in pieces.enumerated() {
+                    // "organ-" at the end of a line and "izations" on the next are one word
+                    if position == 0, let last = words.last, last.lines.last == index - 1,
+                       last.text.count > 2, last.text.hasSuffix("-"),
+                       last.text.dropLast().last?.isLetter == true, piece.first?.isLowercase == true {
+                        words[words.count - 1].text += piece
+                        words[words.count - 1].key = PhotoRecipeAssembler.key(words[words.count - 1].text)
+                        words[words.count - 1].lines.append(index)
+                        continue
+                    }
+                    words.append(Word(text: piece, key: PhotoRecipeAssembler.key(piece), lines: [index]))
+                }
+                if isUnsureOfFraction(line) { unsureLines.insert(index) }
+            }
+            taken = Array(repeating: false, count: words.count)
+        }
+
+        /// Whether the page shows this text, give or take punctuation and case.
+        func contains(_ text: String) -> Bool {
+            let wanted = PhotoRecipeAssembler.keys(text)
+            guard !wanted.isEmpty, wanted.count <= words.count else { return false }
+            let keys = words.map(\.key)
+            return (0...(keys.count - wanted.count)).contains { start in
+                zip(keys[start..<(start + wanted.count)], wanted).allSatisfy { same($0, $1) }
+            }
+        }
+
+        /// Whether the text is a line of its own on the page, as a heading is.
+        func hasLine(_ text: String) -> Bool {
+            let wanted = PhotoRecipeAssembler.keys(text)
+            return !wanted.isEmpty && lines.contains { PhotoRecipeAssembler.keys($0.text) == wanted }
+        }
+
+        /// The time, if the page shows it on a short line that names it with
+        /// one of the labels, such as "Cook time: 10 minutes" or "4 MINS COOKING TIME".
+        func labeledTime(_ text: String, labels: [String]) -> TimeInterval {
+            let seconds = RecipeTextImporter.duration(text)
+            guard seconds > 0, let match = align(PhotoRecipeAssembler.keys(text), preferringFree: false) else { return 0 }
+            let lineIndexes = Set(words[match.range].flatMap(\.lines))
+            let labeled = lineIndexes.contains { index in
+                let line = lines[index].text.lowercased()
+                return line.split(whereSeparator: \.isWhitespace).count <= 10 && labels.contains { line.contains($0) }
+            }
+            return labeled ? seconds : 0
+        }
+
+        func hasUnsureFraction(in text: String) -> Bool {
+            guard containsFraction(text), !unsureLines.isEmpty,
+                  let match = align(PhotoRecipeAssembler.keys(text), preferringFree: false) else { return false }
+            return words[match.range].contains { !unsureLines.isDisjoint(with: $0.lines) }
+        }
+
+        /// The page's own words for a part of the recipe the model wrote,
+        /// or the model's words marked to check when they aren't on the page.
+        mutating func find(_ text: String, kind: Kind) -> Found? {
+            // The model's words, and the form they're compared in
+            let wanted = text.split(whereSeparator: \.isWhitespace).map(String.init)
+                .map { (word: $0, key: PhotoRecipeAssembler.key($0)) }
+                .filter { !$0.key.isEmpty }
+            guard !wanted.isEmpty else { return nil }
+
+            guard let match = align(wanted.map(\.key), preferringFree: true),
+                  match.matches * 5 >= wanted.count * 3
+            else {
+                let text = text.trimmingCharacters(in: .whitespaces)
+                return Found(text: kind == .step ? withoutStepNumber(text) : text, toCheck: true, position: words.count)
+            }
+
+            var start = match.range.lowerBound
+            var end = match.range.upperBound - 1
+            // A step or note the model began or ended a few words late or early,
+            // as in "Combine…" for "For the dipping sauce, combine…": the page's
+            // words run to the edge of the sentence, on the same line
+            if kind != .ingredient {
+                while start > 0, !taken[start - 1], words[start - 1].lines.last == words[start].lines.first,
+                      !endsSentence(words[start - 1].text) {
+                    start -= 1
+                }
+                while end + 1 < words.count, !taken[end + 1], words[end + 1].lines.first == words[end].lines.last,
+                      !endsSentence(words[end].text) {
+                    end += 1
+                }
+            }
+            // The same words found twice belong to the first
+            let alreadyTaken = (start...end).filter { taken[$0] }.count
+            if alreadyTaken * 2 > end - start + 1 { return nil }
+            for index in start...end { taken[index] = true }
+
+            var pieces: [String] = []
+            for index in start...end {
+                var piece = words[index].text
+                if let wantedIndex = match.pairs[index] {
+                    let modelWord = wanted[wantedIndex].word
+                    if ["i", "l"].contains(words[index].key), wanted[wantedIndex].key == "1" {
+                        // The recognizer reads a "1" set in some typefaces as "I"
+                        piece = "1" + piece.dropFirst()
+                    } else if words[index].lines.count > 1 {
+                        // A word broken across lines, as the model joined it
+                        piece = modelWord
+                    }
+                }
+                pieces.append(piece)
+            }
+            var result = pieces.joined(separator: " ")
+            if kind == .step { result = withoutStepNumber(result) }
+            let unsure = containsFraction(result) && (start...end).contains { !unsureLines.isDisjoint(with: words[$0].lines) }
+            return Found(text: result, toCheck: unsure || hasOddAmount(result), position: start)
+        }
+
+        /// Lines that start with an amount, such as "200 ml (7 fl oz) dashi",
+        /// that nothing took: an ingredient the model left out. A line that
+        /// carries on below it joins it, and a short line above names its group.
+        func leftoverIngredients() -> [(position: Int, group: String, text: String)] {
+            var lineTaken = Array(repeating: false, count: lines.count)
+            var firstWord = Array(repeating: words.count, count: lines.count)
+            for (index, word) in words.enumerated() {
+                for line in word.lines {
+                    if taken[index] { lineTaken[line] = true }
+                    firstWord[line] = min(firstWord[line], index)
+                }
+            }
+            func isFree(_ index: Int) -> Bool { lines.indices.contains(index) && !lineTaken[index] }
+
+            var found: [(position: Int, group: String, text: String)] = []
+            var index = 0
+            while index < lines.count {
+                let text = lines[index].text
+                guard isFree(index), startsWithAmount(text), !isTimeOrYield(text),
+                      text.split(whereSeparator: \.isWhitespace).count <= 10 else {
+                    index += 1
+                    continue
+                }
+                var ingredient = text
+                var next = index + 1
+                while isFree(next), let first = lines[next].text.first, first.isLowercase || first == "(" {
+                    ingredient += " " + lines[next].text
+                    next += 1
+                }
+                // The heading over a run of them, such as "Sauce"
+                var group = ""
+                var above = index - 1
+                while above >= 0, isFree(above), startsWithAmount(lines[above].text) { above -= 1 }
+                if isFree(above), isGroupHeading(lines[above].text) { group = lines[above].text }
+                found.append((firstWord[index], group, ingredient))
+                index = next
+            }
+            return found
+        }
+
+        /// The best run of page words for the wanted words, allowing for a
+        /// few words missing on either side. Words already taken count for less.
+        /// `pairs` maps a page word to the wanted word it matched.
+        private func align(_ wanted: [String], preferringFree: Bool) -> (range: Range<Int>, matches: Int, pairs: [Int: Int])? {
+            let rows = wanted.count, columns = words.count
+            guard rows > 0, columns > 0 else { return nil }
+
+            // Local alignment: a match scores, a mismatch or a skipped word costs
+            var score = Array(repeating: Array(repeating: 0, count: columns + 1), count: rows + 1)
+            var step = Array(repeating: Array(repeating: UInt8(0), count: columns + 1), count: rows + 1)   // 1 diagonal, 2 up, 3 left
+            var best = (score: 0, row: 0, column: 0)
+            for row in 1...rows {
+                for column in 1...columns {
+                    let isSame = same(words[column - 1].key, wanted[row - 1])
+                    let reward = isSame ? ((preferringFree && taken[column - 1]) ? 1 : 3) : -2
+                    let diagonal = score[row - 1][column - 1] + reward
+                    let up = score[row - 1][column] - 1
+                    let left = score[row][column - 1] - 1
+                    let value = max(0, diagonal, up, left)
+                    score[row][column] = value
+                    step[row][column] = value == 0 ? 0 : (value == diagonal ? 1 : (value == up ? 2 : 3))
+                    if value > best.score { best = (value, row, column) }
+                }
+            }
+            guard best.score > 0 else { return nil }
+
+            var row = best.row, column = best.column
+            var matches = 0
+            var pairs: [Int: Int] = [:]
+            var first = column - 1
+            while row > 0, column > 0, score[row][column] > 0 {
+                switch step[row][column] {
+                case 1:
+                    if same(words[column - 1].key, wanted[row - 1]) {
+                        matches += 1
+                        pairs[column - 1] = row - 1
+                    }
+                    first = column - 1
+                    row -= 1; column -= 1
+                case 2: row -= 1
+                case 3: first = column - 1; column -= 1
+                default: row = 0
+                }
+            }
+            return (first..<best.column, matches, pairs)
+        }
+    }
+
+    // MARK: - Text
+
+    /// A word as it's compared: lower case, letters, digits and fractions only.
+    static func key(_ word: String) -> String {
+        String(String.UnicodeScalarView(word.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+    }
+
+    static func keys(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isWhitespace).map { key(String($0)) }.filter { !$0.isEmpty }
+    }
+
+    /// Words that are the same, or "I" read for a "1".
+    static func same(_ page: String, _ model: String) -> Bool {
+        page == model || (model == "1" && (page == "i" || page == "l"))
+    }
+
+    private static let fractions = Set("¼½¾⅓⅔⅛⅜⅝⅞%")
+
+    static func containsFraction(_ text: String) -> Bool {
+        text.contains { fractions.contains($0) } || text.range(of: #"\d/\d"#, options: .regularExpression) != nil
+    }
+
+    /// Whether the recognizer's other readings of a line disagree about a
+    /// fraction, as when it can't tell ¼ from ¾.
+    static func isUnsureOfFraction(_ line: RecognizedLine) -> Bool {
+        func fractionsIn(_ text: String) -> String { String(text.filter { fractions.contains($0) }) }
+        let read = fractionsIn(line.text)
+        return line.alternatives.contains { fractionsIn($0) != read }
+    }
+
+    /// An amount the recognizer mangled, such as "3/¾" or "/¾ cup".
+    static func hasOddAmount(_ text: String) -> Bool {
+        text.range(of: #"^\s*/|\d\s*/\s*[¼½¾⅓⅔⅛⅜⅝⅞]|[¼½¾⅓⅔⅛⅜⅝⅞]\s*/"#, options: .regularExpression) != nil
+    }
+
+    private static let leadingAmount = #"^\s*(?:\d+(?:[.,/]\d+)?(?:\s*[-–]\s*\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[¼½¾⅓⅔⅛⅜⅝⅞])\s*(?=[\p{L}(])"#
+
+    static func startsWithAmount(_ text: String) -> Bool {
+        text.range(of: leadingAmount, options: .regularExpression) != nil
+    }
+
+    /// "Sauce" or "For the dressing": short, no amount, no full stop.
+    static func isGroupHeading(_ text: String) -> Bool {
+        let words = text.split(whereSeparator: \.isWhitespace)
+        guard (1...4).contains(words.count), let last = text.last, !".,;!?".contains(last) else { return false }
+        return !startsWithAmount(text) && !isTimeOrYield(text) && text.first?.isLetter == true
+    }
+
+    /// "20 MINS PREPARATION TIME", "Serves 4", "Makes about 2 cups".
+    static func isTimeOrYield(_ text: String) -> Bool {
+        text.range(of: #"\b(?:mins?|minutes?|hours?|hrs?|time)\b|^\W*(?:serves|makes|yields?)\b"#,
+                   options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    private static func endsSentence(_ word: String) -> Bool {
+        let trimmed = word.trimmingCharacters(in: CharacterSet(charactersIn: ")]\"'”’"))
+        guard let last = trimmed.last else { return false }
+        return ".!?:".contains(last)
+    }
+
+    /// "1. Preheat the oven" or "1 Preheat the oven" → "Preheat the oven".
+    static func withoutStepNumber(_ step: String) -> String {
+        guard let range = step.range(of: #"^(?:[Ss]tep\s*)?\d{1,2}[.):]?\s+(?=\p{Lu})"#, options: .regularExpression)
+        else { return step }
+        return String(step[range.upperBound...])
+    }
+}

@@ -1,0 +1,228 @@
+import XCTest
+
+// PhotoRecipeAssembler and RecipeTextImporter are compiled directly into this target.
+
+/// The assembler keeps the page's words for what the on-device model sorted.
+/// These pages are made up; photos of real cookbook pages stay out of the
+/// repository.
+final class PhotoRecipeAssemblerTests: XCTestCase {
+
+    private func lines(_ texts: [String]) -> [RecognizedLine] {
+        texts.map { RecognizedLine(text: $0) }
+    }
+
+    private func assemble(_ lines: [RecognizedLine], _ draft: PhotoRecipeDraft) -> PhotoRecipe {
+        PhotoRecipeAssembler.recipe(from: [(lines, draft)])
+    }
+
+    private let page = [
+        "SOUPS",
+        "Tomato Soup",
+        "Serves 4",
+        "Prep time: 10 minutes",
+        "Cook time: 30 minutes",
+        "I tbsp olive oil",
+        "1 onion, finely",
+        "chopped",
+        "2 cups crushed",
+        "tomatoes",
+        "Sea salt",
+        "A bright soup for a cold night, ready in",
+        "under an hour.",
+        "1. Warm the oil in a large pot and cook the onion until soft,",
+        "about 8 minutes.",
+        "2. Add the tomatoes and simmer for 20 minutes. Season to taste.",
+        "42",
+    ]
+
+    func testKeepsThePagesWords() {
+        let draft = PhotoRecipeDraft(
+            title: "Tomato Soup",
+            servings: "Serves 4",
+            prepTime: "10 minutes",
+            cookTime: "30 minutes",
+            ingredientGroups: [.init(name: "", ingredients: [
+                "1 tbsp olive oil", "1 onion, finely chopped", "2 cups crushed tomatoes", "Sea salt",
+            ])],
+            // The model added a word, dropped one and kept the numbers
+            steps: [
+                "1. Warm the oil in a large pot and then cook the onion until soft, about 8 minutes.",
+                "2. Add tomatoes and simmer for 20 minutes. Season to taste.",
+            ],
+            notes: ["A bright soup for a cold night, ready in under an hour."]
+        )
+        let result = assemble(lines(page), draft)
+        let recipe = result.recipe
+        XCTAssertEqual(recipe.title, "Tomato Soup")
+        XCTAssertEqual(recipe.prepDuration, 10 * 60)
+        XCTAssertEqual(recipe.cookDuration, 30 * 60)
+        XCTAssertEqual(recipe.ingredients, ["1 tbsp olive oil", "1 onion, finely chopped", "2 cups crushed tomatoes", "Sea salt"])
+        XCTAssertEqual(recipe.directions, [
+            "Warm the oil in a large pot and cook the onion until soft, about 8 minutes.",
+            "Add the tomatoes and simmer for 20 minutes. Season to taste.",
+        ])
+        XCTAssertEqual(recipe.notes, "Serves 4\n\nA bright soup for a cold night, ready in under an hour.")
+        XCTAssertTrue(result.toCheck.isEmpty)
+    }
+
+    func testAStepTheModelStartedLateKeepsItsFirstWords() {
+        let page = lines([
+            "Lemonade",
+            "1 cup lemon juice",
+            "For the syrup, warm the sugar and water until clear. Cool.",
+            "Stir in the juice and serve over ice.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Lemonade",
+            ingredientGroups: [.init(name: "", ingredients: ["1 cup lemon juice"])],
+            steps: ["Warm the sugar and water until clear. Cool.", "Stir in the juice and serve over ice."]
+        )
+        XCTAssertEqual(assemble(page, draft).recipe.directions.first, "For the syrup, warm the sugar and water until clear. Cool.")
+    }
+
+    func testTimesOnlyWhenThePageLabelsThem() {
+        let page = lines([
+            "Pasta",
+            "8 oz spaghetti",
+            "Boil the spaghetti until tender, about 9 minutes.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Pasta", cookTime: "about 9 minutes",
+            ingredientGroups: [.init(name: "", ingredients: ["8 oz spaghetti"])],
+            steps: ["Boil the spaghetti until tender, about 9 minutes."]
+        )
+        XCTAssertEqual(assemble(page, draft).recipe.cookDuration, 0)
+    }
+
+    func testGroupNamesMustBeHeadingsOnThePage() {
+        let page = lines([
+            "Fried Tofu",
+            "1 block tofu",
+            "Sauce",
+            "2 tbsp soy sauce",
+            "Fry the tofu. Pour over the sauce.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Fried Tofu",
+            // "Tofu" appears on the page, but not as a heading; the page's groups come in its order
+            ingredientGroups: [
+                .init(name: "Sauce", ingredients: ["2 tbsp soy sauce"]),
+                .init(name: "Tofu", ingredients: ["1 block tofu"]),
+            ],
+            steps: ["Fry the tofu. Pour over the sauce."]
+        )
+        let recipe = assemble(page, draft).recipe
+        XCTAssertEqual(recipe.ingredientGroups.map(\.name), ["", "Sauce"])
+        XCTAssertEqual(recipe.ingredientGroups.map(\.ingredients), [["1 block tofu"], ["2 tbsp soy sauce"]])
+    }
+
+    func testAnIngredientTheModelLeftOutIsPickedUpAndMarked() {
+        let page = lines([
+            "Fried Tofu",
+            "SERVES 2",
+            "1 block tofu",
+            "Sauce",
+            "2 tbsp soy sauce",
+            "1 tsp potato",
+            "starch",
+            "Fry the tofu. Pour over the sauce.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Fried Tofu",
+            ingredientGroups: [.init(name: "", ingredients: ["1 block tofu"])],
+            steps: ["Fry the tofu. Pour over the sauce."]
+        )
+        let result = assemble(page, draft)
+        XCTAssertEqual(result.recipe.ingredientGroups.map(\.name), ["", "Sauce"])
+        XCTAssertEqual(result.recipe.ingredientGroups.last?.ingredients, ["2 tbsp soy sauce", "1 tsp potato starch"])
+        XCTAssertEqual(result.toCheck, ["2 tbsp soy sauce", "1 tsp potato starch"])
+    }
+
+    func testAnUnsureFractionIsMarked() {
+        // The recognizer's second reading disagrees about the fraction
+        let page = [
+            RecognizedLine(text: "Dip"),
+            RecognizedLine(text: "1¼ cups white beans", alternatives: ["1¾ cups white beans"]),
+            RecognizedLine(text: "¼ cup mint", alternatives: ["¼ cup mint."]),
+            RecognizedLine(text: "Blend until smooth."),
+        ]
+        let draft = PhotoRecipeDraft(
+            title: "Dip",
+            ingredientGroups: [.init(name: "", ingredients: ["1¼ cups white beans", "¼ cup mint"])],
+            steps: ["Blend until smooth."]
+        )
+        XCTAssertEqual(assemble(page, draft).toCheck, ["1¼ cups white beans"])
+    }
+
+    func testWhatIsntOnThePageIsKeptAndMarked() {
+        let page = lines(["Toast", "2 slices bread", "Toast the bread."])
+        let draft = PhotoRecipeDraft(
+            title: "Toast",
+            ingredientGroups: [.init(name: "", ingredients: ["2 slices bread", "1 tbsp butter"])],
+            steps: ["Toast the bread."]
+        )
+        let result = assemble(page, draft)
+        XCTAssertEqual(result.recipe.ingredients, ["2 slices bread", "1 tbsp butter"])
+        XCTAssertEqual(result.toCheck, ["1 tbsp butter"])
+    }
+
+    func testAWordBrokenAcrossLinesIsJoined() {
+        let page = lines([
+            "Beans",
+            "1 can no-",
+            "salt beans, drained",
+            "Warm the beans with a spoon-",
+            "ful of oil.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Beans",
+            ingredientGroups: [.init(name: "", ingredients: ["1 can no-salt beans, drained"])],
+            steps: ["Warm the beans with a spoonful of oil."]
+        )
+        let recipe = assemble(page, draft).recipe
+        XCTAssertEqual(recipe.ingredients, ["1 can no-salt beans, drained"])
+        XCTAssertEqual(recipe.directions, ["Warm the beans with a spoonful of oil."])
+    }
+
+    func testHeadingsAreNotStepsOrNotes() {
+        let page = lines(["Toast", "2 slices bread", "Toast the bread.", "BREAKFAST"])
+        let draft = PhotoRecipeDraft(
+            title: "Toast",
+            ingredientGroups: [.init(name: "", ingredients: ["2 slices bread"])],
+            steps: ["Toast the bread.", "BREAKFAST"],
+            notes: ["BREAKFAST"]
+        )
+        let recipe = assemble(page, draft).recipe
+        XCTAssertEqual(recipe.directions, ["Toast the bread."])
+        XCTAssertEqual(recipe.notes, "")
+    }
+
+    func testTitles() {
+        XCTAssertEqual(PhotoRecipeAssembler.cleanTitle("* Veggie Paté"), "Veggie Paté")
+        XCTAssertEqual(PhotoRecipeAssembler.cleanTitle("HARISSA-ROASTED CARROT AND WHITE BEAN DIP"),
+                       "Harissa-Roasted Carrot and White Bean Dip")
+        XCTAssertEqual(PhotoRecipeAssembler.cleanTitle("FRIED TOFU / WITH DASHI"), "Fried Tofu with Dashi")
+        XCTAssertEqual(PhotoRecipeAssembler.cleanTitle("Kale Tabbouleh Salad"), "Kale Tabbouleh Salad")
+    }
+
+    func testOddAmountsAreMarked() {
+        XCTAssertTrue(PhotoRecipeAssembler.hasOddAmount("/¾ cup onion"))
+        XCTAssertTrue(PhotoRecipeAssembler.hasOddAmount("3/¾ cup onion"))
+        XCTAssertFalse(PhotoRecipeAssembler.hasOddAmount("3/4 cup onion"))
+        XCTAssertFalse(PhotoRecipeAssembler.hasOddAmount("1 cup/250 ml stock"))
+    }
+
+    func testTwoPagesMakeOneRecipe() {
+        let first = lines(["Bread", "3 cups flour", "1. Mix the flour and water."])
+        let second = lines(["1 cup water", "2. Knead for 10 minutes."])
+        let result = PhotoRecipeAssembler.recipe(from: [
+            (first, PhotoRecipeDraft(title: "Bread", ingredientGroups: [.init(name: "", ingredients: ["3 cups flour"])],
+                                     steps: ["Mix the flour and water."])),
+            (second, PhotoRecipeDraft(ingredientGroups: [.init(name: "", ingredients: ["1 cup water"])],
+                                      steps: ["Knead for 10 minutes."])),
+        ])
+        XCTAssertEqual(result.recipe.title, "Bread")
+        XCTAssertEqual(result.recipe.ingredients, ["3 cups flour", "1 cup water"])
+        XCTAssertEqual(result.recipe.directions, ["Mix the flour and water.", "Knead for 10 minutes."])
+    }
+}

@@ -16,6 +16,8 @@ class RecipeStore: ObservableObject {
     @Published var pendingImportText: PendingRecipeText?
     /// A PDF for the import sheet, picked or opened with Cookbo.
     @Published var pendingImportPDF: URL?
+    /// Photos of cookbook pages for the import sheet, from Add from Photo.
+    @Published var pendingImportPhotos: [Data]?
     /// The outcome of a file import, shown as an alert over the recipe list.
     @Published var importAlert: ImportAlert?
     /// Set by a cookbook://cook link (a timer's Live Activity or alert) to
