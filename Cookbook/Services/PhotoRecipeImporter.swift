@@ -62,6 +62,11 @@ enum PhotoRecipeImporter {
         }
         let allLines = pages.flatMap { $0 }
         guard !allLines.isEmpty else { throw ImportError.noText }
+        #if DEBUG
+        for (index, lines) in pages.enumerated() {
+            print("Add from Photo: page \(index + 1) read \(lines.count) lines:\n" + lines.map { "  | \($0.text)" }.joined(separator: "\n"))
+        }
+        #endif
 
         // A page that names its ingredients inside its steps reads well as it is
         if var woven = RecipeTextImporter.wovenRecipe(fromText: allLines.map(\.text).joined(separator: "\n")) {
@@ -70,8 +75,14 @@ enum PhotoRecipeImporter {
                     .map { PhotoRecipeAssembler.fixingMisreadNumbers($0, isIngredient: true) }
             }
             woven.directions = woven.directions.map { PhotoRecipeAssembler.fixingMisreadNumbers($0, isIngredient: false) }
+            #if DEBUG
+            print("Add from Photo: read as a page that names its ingredients in its steps: \(woven.ingredients.count) ingredients")
+            #endif
             return PhotoRecipe(recipe: woven, toCheck: PhotoRecipeAssembler.toCheck(in: woven, lines: allLines))
         }
+        #if DEBUG
+        print("Add from Photo: not a page that names its ingredients in its steps; asking the on-device model")
+        #endif
 
         #if canImport(FoundationModels)
         guard #available(iOS 26.0, macOS 26.0, visionOS 26.0, *), OnDevicePhotoReader.isAvailable else {
@@ -81,9 +92,20 @@ enum PhotoRecipeImporter {
         for (index, lines) in pages.enumerated() where !lines.isEmpty {
             reading(index)
             let draft = try await OnDevicePhotoReader.draft(from: lines, page: index + 1, of: pages.count)
+            #if DEBUG
+            print("Add from Photo: page \(index + 1) draft: title \(draft.title)")
+            for group in draft.ingredientGroups {
+                print("  group [\(group.name)]: " + group.ingredients.joined(separator: " | "))
+            }
+            for step in draft.steps { print("  step: \(step)") }
+            for note in draft.notes { print("  note: \(note)") }
+            #endif
             drafted.append((lines, draft))
         }
         let result = PhotoRecipeAssembler.recipe(from: drafted)
+        #if DEBUG
+        print("Add from Photo: assembled ingredients:\n" + result.recipe.ingredients.map { "  - \($0)" }.joined(separator: "\n"))
+        #endif
         guard !result.recipe.ingredients.isEmpty || !result.recipe.directions.isEmpty else { throw ImportError.noRecipe }
         return result
         #else
