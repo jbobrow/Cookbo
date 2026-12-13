@@ -64,7 +64,12 @@ enum PhotoRecipeImporter {
         guard !allLines.isEmpty else { throw ImportError.noText }
 
         // A page that names its ingredients inside its steps reads well as it is
-        if let woven = RecipeTextImporter.wovenRecipe(fromText: allLines.map(\.text).joined(separator: "\n")) {
+        if var woven = RecipeTextImporter.wovenRecipe(fromText: allLines.map(\.text).joined(separator: "\n")) {
+            for index in woven.ingredientGroups.indices {
+                woven.ingredientGroups[index].ingredients = woven.ingredientGroups[index].ingredients
+                    .map { PhotoRecipeAssembler.fixingMisreadNumbers($0, isIngredient: true) }
+            }
+            woven.directions = woven.directions.map { PhotoRecipeAssembler.fixingMisreadNumbers($0, isIngredient: false) }
             return PhotoRecipe(recipe: woven, toCheck: PhotoRecipeAssembler.toCheck(in: woven, lines: allLines))
         }
 

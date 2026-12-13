@@ -62,13 +62,28 @@ enum PhotoRecipeAssembler {
 
             // Ingredients first, so a step can't take their words
             var placed: [(position: Int, name: String, text: String)] = []
+            var pageNotes: [Found] = []
             for group in draft.ingredientGroups {
+                // Substitutions, variations and tips the model filed as ingredients are notes
+                if isNotesHeading(group.name) {
+                    let found = group.ingredients.compactMap { page.find($0, kind: .note) }
+                    if let first = found.first {
+                        let text = ([group.name] + found.map(\.text)).joined(separator: "\n")
+                        pageNotes.append(Found(text: text, toCheck: false, position: first.position))
+                    }
+                    continue
+                }
                 // A group name the model made up, such as "Main", isn't kept
                 let name = page.hasLine(group.name) ? group.name : ""
                 for ingredient in group.ingredients {
-                    guard let found = page.find(ingredient, kind: .ingredient) else { continue }
-                    placed.append((found.position, name, found.text))
-                    if found.toCheck { toCheck.insert(found.text) }
+                    if let found = page.find(ingredient, kind: .ingredient) {
+                        placed.append((found.position, name, found.text))
+                        if found.toCheck { toCheck.insert(found.text) }
+                    } else if ingredient.split(whereSeparator: \.isWhitespace).count >= 8,
+                              let found = page.find(ingredient, kind: .note) {
+                        // A sentence of the introduction or a note, not an ingredient
+                        pageNotes.append(found)
+                    }
                 }
             }
             var pageSteps: [Found] = []
@@ -77,7 +92,6 @@ enum PhotoRecipeAssembler {
                 pageSteps.append(found)
                 if found.toCheck { toCheck.insert(found.text) }
             }
-            var pageNotes: [Found] = []
             for note in draft.notes {
                 guard let found = page.find(note, kind: .note), !isHeading(found.text) else { continue }
                 pageNotes.append(found)
@@ -250,12 +264,25 @@ enum PhotoRecipeAssembler {
 
             var start = match.range.lowerBound
             var end = match.range.upperBound - 1
+            if kind == .ingredient {
+                // An amount the model left off the start of the line, as "½" before "cup sour cream"
+                while start > 0, !taken[start - 1], words[start - 1].lines.last == words[start].lines.first,
+                      isAmountWord(words[start - 1].text) {
+                    start -= 1
+                }
+                // An ingredient starts a line of its own. Words partway along a
+                // line are a mention in a step, such as "1 teaspoon of the paprika"
+                if start > 0, words[start - 1].lines.last == words[start].lines.first,
+                   !isListMarker(words[start - 1].text) {
+                    return nil
+                }
+            }
             // A step or note the model began or ended a few words late or early,
             // as in "Combine…" for "For the dipping sauce, combine…": the page's
             // words run to the edge of the sentence, on the same line
             if kind != .ingredient {
                 while start > 0, !taken[start - 1], words[start - 1].lines.last == words[start].lines.first,
-                      !endsSentence(words[start - 1].text) {
+                      !endsSentence(words[start - 1].text, colonEnds: kind == .step) {
                     start -= 1
                 }
                 while end + 1 < words.count, !taken[end + 1], words[end + 1].lines.first == words[end].lines.last,
@@ -285,6 +312,7 @@ enum PhotoRecipeAssembler {
             }
             var result = pieces.joined(separator: " ")
             if kind == .step { result = withoutStepNumber(result) }
+            if kind != .note { result = fixingMisreadNumbers(result, isIngredient: kind == .ingredient) }
             let unsure = containsFraction(result) && (start...end).contains { !unsureLines.isDisjoint(with: words[$0].lines) }
             return Found(text: result, toCheck: unsure || hasOddAmount(result), position: start)
         }
@@ -379,6 +407,39 @@ enum PhotoRecipeAssembler {
 
     // MARK: - Text
 
+    /// A heading over substitutions, variations or tips, which a cookbook
+    /// sets like an ingredient list but which belong in the notes.
+    static func isNotesHeading(_ name: String) -> Bool {
+        let name = name.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted)
+        return name.range(of: #"^(?:substitut\w*|swaps?|variations?|veganiz\w*|make it vegan|gluten[- ]free|notes?|tips?|serving (?:suggestions?|ideas?)|storage|make ahead)$"#,
+                          options: .regularExpression) != nil
+    }
+
+    /// "½", "1-2", "3/4", or an "I" the recognizer read for a "1".
+    static func isAmountWord(_ word: String) -> Bool {
+        word.range(of: #"^(?:[\d½¼¾⅓⅔⅛⅜⅝⅞/.\-–]+|[Il])$"#, options: .regularExpression) != nil
+    }
+
+    static func isListMarker(_ word: String) -> Bool {
+        word.range(of: #"^(?:[•\-*▪◦·–]|\d{1,2}[.)])$"#, options: .regularExpression) != nil
+    }
+
+    private static let unitAfterOne = #"(?i:tbsps?|tsps?|tablespoons?|teaspoons?|cups?|lbs?|pounds?|oz|ounces?|g|kg|ml|liters?|litres?|inch(?:es)?|cm|small|medium|large|whole|cloves?|cans?|pinch(?:es)?|dash(?:es)?|sticks?|slices?|sheets?|bunch(?:es)?|handful|sprigs?|heads?|stalks?|pieces?|minutes?|mins?|hours?|hr)\b"#
+
+    /// The recognizer reads a "1" set in some typefaces as "I" or "l", and
+    /// "lb" after a number as "1b": "I tbsp sugar", "the remaining I
+    /// tablespoon", "1½-2 1b" → "1 tbsp sugar", "1 tablespoon", "1½-2 lb".
+    /// An ingredient never starts with the word "I", so one that does is a 1.
+    static func fixingMisreadNumbers(_ text: String, isIngredient: Bool) -> String {
+        var text = text
+        if isIngredient {
+            text = text.replacingOccurrences(of: #"^[Il](?=\s)"#, with: "1", options: .regularExpression)
+        }
+        text = text.replacingOccurrences(of: #"(?<![\p{L}\d])[Il](?=\s+"# + unitAfterOne + ")", with: "1", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(\d[½¼¾⅓⅔]?(?:\s*[-–]\s*\d+[½¼¾⅓⅔]?)?)\s*1b(?=\b|/)"#, with: "$1 lb", options: .regularExpression)
+        return text
+    }
+
     /// A word as it's compared: lower case, letters, digits and fractions only.
     static func key(_ word: String) -> String {
         String(String.UnicodeScalarView(word.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
@@ -431,10 +492,11 @@ enum PhotoRecipeAssembler {
                    options: [.regularExpression, .caseInsensitive]) != nil
     }
 
-    private static func endsSentence(_ word: String) -> Bool {
+    /// A step's "Add:" ends what comes before it; a note's "Soba:" labels what follows.
+    private static func endsSentence(_ word: String, colonEnds: Bool = true) -> Bool {
         let trimmed = word.trimmingCharacters(in: CharacterSet(charactersIn: ")]\"'”’"))
         guard let last = trimmed.last else { return false }
-        return ".!?:".contains(last)
+        return ".!?".contains(last) || (colonEnds && last == ":")
     }
 
     /// "1. Preheat the oven" or "1 Preheat the oven" → "Preheat the oven".

@@ -225,4 +225,101 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
         XCTAssertEqual(result.recipe.ingredients, ["3 cups flour", "1 cup water"])
         XCTAssertEqual(result.recipe.directions, ["Mix the flour and water.", "Knead for 10 minutes."])
     }
+
+    func testOneReadAsIIsFixedEvenWhenTheModelCopiesIt() {
+        let page = lines([
+            "Salmon",
+            "I tbsp sugar",
+            "I salmon fillet (1½-2 1b/680g)",
+            "1. Mix the sugar with the remaining I tablespoon of oil.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Salmon",
+            ingredientGroups: [.init(name: "", ingredients: ["I tbsp sugar", "I salmon fillet (1½-2 1b/680g)"])],
+            steps: ["Mix the sugar with the remaining I tablespoon of oil."]
+        )
+        let recipe = assemble(page, draft).recipe
+        XCTAssertEqual(recipe.ingredients, ["1 tbsp sugar", "1 salmon fillet (1½-2 lb/680g)"])
+        XCTAssertEqual(recipe.directions, ["Mix the sugar with the remaining 1 tablespoon of oil."])
+    }
+
+    func testMentionsInStepsAreNotIngredients() {
+        let page = lines([
+            "Salmon",
+            "1½ tsp paprika",
+            "½ cup/110g sour",
+            "cream",
+            "1. Put the limes and 1 teaspoon of the paprika into a grinder.",
+            "2. Spoon the sour cream over the top.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Salmon",
+            // The model also listed amounts from the steps, and left the ½ off one
+            ingredientGroups: [.init(name: "", ingredients: [
+                "1½ tsp paprika", "cup/110g sour cream", "1 teaspoon of the paprika", "sour cream",
+            ])],
+            steps: ["Put the limes and 1 teaspoon of the paprika into a grinder.", "Spoon the sour cream over the top."]
+        )
+        let recipe = assemble(page, draft).recipe
+        XCTAssertEqual(recipe.ingredients, ["1½ tsp paprika", "½ cup/110g sour cream"])
+        XCTAssertEqual(recipe.directions, [
+            "Put the limes and 1 teaspoon of the paprika into a grinder.",
+            "Spoon the sour cream over the top.",
+        ])
+    }
+
+    func testSubstitutionsTheModelListedAsIngredientsAreNotes() {
+        let page = lines([
+            "Noodles",
+            "200 g soba noodles",
+            "Boil the noodles.",
+            "Substitute",
+            "Soba: udon or somen noodles",
+            "Note: You can eat this dish as you wish, hot or cold, with the sauce on the side.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Noodles",
+            ingredientGroups: [
+                .init(name: "", ingredients: ["200 g soba noodles"]),
+                .init(name: "Substitute", ingredients: [
+                    "udon or somen noodles",
+                    "You can eat this dish as you wish, hot or cold, with the sauce on the side.",
+                ]),
+            ],
+            steps: ["Boil the noodles."]
+        )
+        let recipe = assemble(page, draft).recipe
+        XCTAssertEqual(recipe.ingredients, ["200 g soba noodles"])
+        XCTAssertEqual(recipe.ingredientGroups.map(\.name), [""])
+        XCTAssertTrue(recipe.notes.contains("Substitute\nSoba: udon or somen noodles"))
+        XCTAssertTrue(recipe.notes.contains("Note: You can eat this dish as you wish"))
+    }
+
+    func testAnIntroductionSentenceFiledAsAnIngredientIsANote() {
+        let page = lines([
+            "Toast",
+            "A simple breakfast that is ready in five minutes flat, every time.",
+            "2 slices bread",
+            "Toast the bread.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Toast",
+            ingredientGroups: [.init(name: "", ingredients: [
+                "2 slices bread", "that is ready in five minutes flat, every time.",
+            ])],
+            steps: ["Toast the bread."]
+        )
+        let recipe = assemble(page, draft).recipe
+        XCTAssertEqual(recipe.ingredients, ["2 slices bread"])
+        XCTAssertEqual(recipe.notes, "A simple breakfast that is ready in five minutes flat, every time.")
+    }
+
+    func testMisreadNumbers() {
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("I small garlic clove", isIngredient: true), "1 small garlic clove")
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("loosened with I tbsp water", isIngredient: true), "loosened with 1 tbsp water")
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("lime, juiced", isIngredient: true), "lime, juiced")
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("I never liked it, as I really disliked mussels.", isIngredient: false),
+                       "I never liked it, as I really disliked mussels.")
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("Roast for I hour.", isIngredient: false), "Roast for 1 hour.")
+    }
 }
