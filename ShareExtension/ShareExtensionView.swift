@@ -8,10 +8,12 @@ import UIKit
 typealias PlatformImage = UIImage
 #endif
 
-/// What came in through the share sheet: a page to fetch, or a PDF itself.
+/// What came in through the share sheet: a page to fetch, a PDF itself, or
+/// recipe text, such as an assistant's reply or a Markdown file.
 enum SharedRecipe {
     case link(String)
     case pdf(Data, fileName: String)
+    case text(String, suggestedTitle: String)
 }
 
 struct ShareExtensionView: View {
@@ -77,7 +79,7 @@ struct ShareExtensionView: View {
         VStack(spacing: 16) {
             ProgressView()
                 .controlSize(.large)
-            Text(isPDF ? "Reading PDF..." : "Fetching recipe...")
+            Text(loadingLabel)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
@@ -321,9 +323,12 @@ struct ShareExtensionView: View {
 
     // MARK: - Fetch
 
-    private var isPDF: Bool {
-        if case .pdf = shared { return true }
-        return false
+    private var loadingLabel: String {
+        switch shared {
+        case .link: return "Fetching recipe..."
+        case .pdf: return "Reading PDF..."
+        case .text: return "Reading recipe..."
+        }
     }
 
     private func fetchRecipe() async {
@@ -334,6 +339,10 @@ struct ShareExtensionView: View {
                 recipe = try await RecipeParser.fetchAndParse(urlString: urlString)
             case .pdf(let data, let fileName):
                 recipe = try RecipePDFReader.importRecipe(from: data, fileName: fileName)
+            case .text(let text, let suggestedTitle):
+                // Text that isn't a recipe throws, and the error screen
+                // shows; an empty recipe is never offered for saving.
+                recipe = try RecipeTextImporter.importRecipe(fromText: text, fallbackTitle: suggestedTitle)
             }
             parsedRecipe = recipe
             viewState = .preview

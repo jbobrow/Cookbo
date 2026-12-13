@@ -57,7 +57,8 @@ enum SharedURL {
         return nil
     }
 
-    private static func webAddress(inText text: String) -> String? {
+    /// The address, when the whole text is one web address.
+    static func webAddress(inText text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed), isWeb(url) else { return nil }
         return trimmed
@@ -66,6 +67,92 @@ enum SharedURL {
     private static func isWeb(_ url: URL) -> Bool {
         let scheme = url.scheme?.lowercased()
         return scheme == "http" || scheme == "https"
+    }
+}
+
+/// The text a share carries: an assistant's reply or a note as a string,
+/// UTF-8 data, or a Markdown or text file. The suggested title is the
+/// file's name without its extension, or empty for text with no file.
+enum SharedText {
+    static let fileExtensions: Set<String> = ["md", "markdown", "txt", "text"]
+
+    static func load(from provider: NSItemProvider, completion: @escaping @Sendable (String?, String) -> Void) {
+        let suggestedName = provider.suggestedName
+        provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, _ in
+            if let url = item as? URL {
+                completion(text(inFile: url), title(fromFileName: url.lastPathComponent))
+                return
+            }
+            let suggestedTitle = suggestedName.map { title(fromFileName: $0) } ?? ""
+            switch item {
+            case let string as String:
+                completion(string, suggestedTitle)
+            case let string as NSAttributedString:
+                completion(string.string, suggestedTitle)
+            case let data as Data:
+                completion(String(data: data, encoding: .utf8), suggestedTitle)
+            default:
+                completion(nil, "")
+            }
+        }
+    }
+
+    /// A shared file's text, read while the system still hands it over.
+    private static func text(inFile url: URL) -> String? {
+        guard url.isFileURL, fileExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// "Lemon Pancakes.md" → "Lemon Pancakes". A name that isn't a text
+    /// file's, such as a snippet of the text itself, gives no title.
+    private static func title(fromFileName name: String) -> String {
+        let url = URL(fileURLWithPath: name)
+        guard fileExtensions.contains(url.pathExtension.lowercased()) else { return "" }
+        return url.deletingPathExtension().lastPathComponent
+    }
+}
+
+extension SharedRecipe {
+    /// Picks what a share carries, in order: a PDF, then a web link, then
+    /// text. Text that is only a web address is a link. Nil when nothing
+    /// could be read.
+    static func load(from inputItems: [Any]?, completion: @escaping @Sendable (SharedRecipe?) -> Void) {
+        let providers = (inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
+
+        // A PDF comes in as itself, ahead of any link to it
+        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) {
+            SharedPDF.load(from: provider) { data, fileName in
+                completion(data.map { .pdf($0, fileName: fileName) })
+            }
+            return
+        }
+
+        // A web page wins over text shared beside it. A file's own URL isn't a page.
+        if let provider = providers.first(where: {
+            $0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+                && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        }) {
+            SharedURL.load(from: provider) { urlString in
+                completion(urlString.map { .link($0) })
+            }
+            return
+        }
+
+        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }) {
+            SharedText.load(from: provider) { text, suggestedTitle in
+                guard let text else { return completion(nil) }
+                if let address = SharedURL.webAddress(inText: text) {
+                    completion(.link(address))
+                } else {
+                    completion(.text(text, suggestedTitle: suggestedTitle))
+                }
+            }
+            return
+        }
+
+        completion(nil)
     }
 }
 
@@ -85,61 +172,15 @@ class ShareViewController: UIViewController {
     }
 
     private func extractURL() {
-        guard let extensionItems = extensionContext?.inputItems as? [NSExtensionItem] else {
-            dismiss()
-            return
-        }
-
-        // A PDF comes in as itself, ahead of any link to it
-        let providers = extensionItems.flatMap { $0.attachments ?? [] }
-        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) {
-            SharedPDF.load(from: provider) { [weak self] data, fileName in
-                DispatchQueue.main.async {
-                    if let data {
-                        self?.showShareUI(.pdf(data, fileName: fileName))
-                    } else {
-                        self?.dismiss()
-                    }
-                }
-            }
-            return
-        }
-
-        for item in extensionItems {
-            guard let attachments = item.attachments else { continue }
-
-            for provider in attachments {
-                if provider.hasItemConformingToTypeIdentifier("public.url") {
-                    SharedURL.load(from: provider) { [weak self] urlString in
-                        DispatchQueue.main.async {
-                            if let urlString {
-                                self?.showShareUI(.link(urlString))
-                            } else {
-                                self?.dismiss()
-                            }
-                        }
-                    }
-                    return
-                }
-
-                if provider.hasItemConformingToTypeIdentifier("public.plain-text") {
-                    provider.loadItem(forTypeIdentifier: "public.plain-text", options: nil) { [weak self] data, _ in
-                        DispatchQueue.main.async {
-                            if let text = data as? String,
-                               let url = URL(string: text),
-                               url.scheme == "http" || url.scheme == "https" {
-                                self?.showShareUI(.link(text))
-                            } else {
-                                self?.dismiss()
-                            }
-                        }
-                    }
-                    return
+        SharedRecipe.load(from: extensionContext?.inputItems) { [weak self] shared in
+            DispatchQueue.main.async {
+                if let shared {
+                    self?.showShareUI(shared)
+                } else {
+                    self?.dismiss()
                 }
             }
         }
-
-        dismiss()
     }
 
     private func showShareUI(_ shared: SharedRecipe) {
@@ -201,61 +242,15 @@ class ShareViewController: NSViewController {
     }
 
     private func extractURL() {
-        guard let extensionItems = extensionContext?.inputItems as? [NSExtensionItem] else {
-            dismiss()
-            return
-        }
-
-        // A PDF comes in as itself, ahead of any link to it
-        let providers = extensionItems.flatMap { $0.attachments ?? [] }
-        if let provider = providers.first(where: { $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier) }) {
-            SharedPDF.load(from: provider) { [weak self] data, fileName in
-                DispatchQueue.main.async {
-                    if let data {
-                        self?.showShareUI(.pdf(data, fileName: fileName))
-                    } else {
-                        self?.dismiss()
-                    }
-                }
-            }
-            return
-        }
-
-        for item in extensionItems {
-            guard let attachments = item.attachments else { continue }
-
-            for provider in attachments {
-                if provider.hasItemConformingToTypeIdentifier("public.url") {
-                    SharedURL.load(from: provider) { [weak self] urlString in
-                        DispatchQueue.main.async {
-                            if let urlString {
-                                self?.showShareUI(.link(urlString))
-                            } else {
-                                self?.dismiss()
-                            }
-                        }
-                    }
-                    return
-                }
-
-                if provider.hasItemConformingToTypeIdentifier("public.plain-text") {
-                    provider.loadItem(forTypeIdentifier: "public.plain-text", options: nil) { [weak self] data, _ in
-                        DispatchQueue.main.async {
-                            if let text = data as? String,
-                               let url = URL(string: text),
-                               url.scheme == "http" || url.scheme == "https" {
-                                self?.showShareUI(.link(text))
-                            } else {
-                                self?.dismiss()
-                            }
-                        }
-                    }
-                    return
+        SharedRecipe.load(from: extensionContext?.inputItems) { [weak self] shared in
+            DispatchQueue.main.async {
+                if let shared {
+                    self?.showShareUI(shared)
+                } else {
+                    self?.dismiss()
                 }
             }
         }
-
-        dismiss()
     }
 
     private func showShareUI(_ shared: SharedRecipe) {
