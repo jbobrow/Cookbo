@@ -193,3 +193,14 @@ footer p { margin: 4px 0 0; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* ─── Assistants (assistants.html) ─── */
+
+.prompt {
+  margin: 14px 0 0;
+  padding: 16px 20px;
+  border-left: 3px solid var(--amber);
+  border-radius: 4px 16px 16px 4px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+}

@@ -16,6 +16,11 @@ enum RecipeTextImporter {
     /// The longest text one import reads.
     static let maxLength = 100_000
 
+    /// What to ask an AI assistant so it writes a recipe in the format this
+    /// reads. The app's Copy Prompt button, cookbo.app/assistants and
+    /// cookbo.app/llms.txt all give these words; a test keeps them the same.
+    static let assistantPrompt = "Write this recipe as Markdown for Cookbo. Use a # title, then ## Ingredients as a bulleted list and ## Directions as a numbered list. Add Prep: and Cook: lines if times are given, and ## Notes for anything else. Copy amounts exactly as written. Reply with only the recipe."
+
     enum ImportError: LocalizedError, Equatable {
         case empty
         case tooLong

@@ -1,0 +1,72 @@
+# Cookbo
+
+> Cookbo is a recipe app for iPhone, iPad and Mac. It saves recipes as Markdown. These instructions are for an AI assistant asked to write a recipe for Cookbo, often from a photo of a cookbook page. The person then shares your reply to Cookbo, copies it into the app, or taps a link you write.
+
+## What people ask
+
+People often paste this prompt:
+
+Write this recipe as Markdown for Cookbo. Use a # title, then ## Ingredients as a bulleted list and ## Directions as a numbered list. Add Prep: and Cook: lines if times are given, and ## Notes for anything else. Copy amounts exactly as written. Reply with only the recipe.
+
+## The format
+
+Write plain Markdown:
+
+- `# Title` on the first line.
+- `Prep:` and `Cook:` lines under the title when the recipe gives times, such as `Prep: 10 minutes`.
+- `Source:` and a web address, if the recipe came from a web page. For a book, write the book and page instead.
+- `## Ingredients` as a bulleted list, one ingredient per `- ` line. Name groups with `### Group name`, such as `### For the sauce`.
+- `## Directions` as a numbered list, one step per line: `1.`, `2.` and so on.
+- `## Notes` for anything else: servings, storage, substitutions, tips.
+
+Example:
+
+```markdown
+# Lemon Ricotta Pancakes
+
+Prep: 10 minutes
+Cook: 15 minutes
+
+## Ingredients
+
+### Batter
+- 1 cup ricotta
+- 2 large eggs, separated
+- 3/4 cup flour
+
+### To serve
+- Maple syrup
+
+## Directions
+
+1. Whisk the ricotta, egg yolks and flour until smooth.
+2. Beat the egg whites to soft peaks and fold them in.
+3. Cook on a buttered griddle, about 3 minutes a side.
+
+## Notes
+
+Serves 4. The batter keeps overnight in the fridge.
+```
+
+## Rules
+
+1. One recipe per reply. For several recipes, write one reply each, or ask which one first.
+2. Copy amounts and wording exactly as given. Don't convert units or round numbers.
+3. Never invent missing steps or quantities. If something can't be read, leave it out and say so under `## Notes`.
+
+## A link that opens the recipe in Cookbo
+
+If the person asks for a link, or can't share or copy your reply, write this link with the whole recipe as its fragment:
+
+https://cookbo.app/add#text=<the recipe, percent-encoded>
+
+Percent-encode the recipe as JavaScript's encodeURIComponent does: a line break is `%0A`, a space `%20`, `#` is `%23` and `+` is `%2B`. The page shows the recipe and opens it in Cookbo, which shows a preview before anything is saved. The recipe travels after the `#`, so it never reaches a server.
+
+Tools and scripts may send base64url of the UTF-8 text instead: https://cookbo.app/add#b64=<base64url>
+
+A link holds one recipe of up to 100,000 characters.
+
+## More
+
+- For people: https://cookbo.app/assistants
+- Cookbo on the App Store: https://apps.apple.com/app/id6757588242

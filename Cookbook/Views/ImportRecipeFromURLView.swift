@@ -63,6 +63,7 @@ struct ImportRecipeFromURLView: View {
     @State private var parsedRecipe: RecipeURLImporter.ParsedRecipe?
     @State private var previewImageData: Data?
     @State private var showingFilePicker = false
+    @State private var copiedPrompt = false
     private let initialPDF: URL?
     private let initialText: PendingRecipeText?
 
@@ -79,6 +80,9 @@ struct ImportRecipeFromURLView: View {
             Form {
                 urlInputSection
                 fileSection
+                if parsedRecipe == nil {
+                    assistantSection
+                }
                 if let error = errorMessage {
                     errorSection(error)
                 }
@@ -159,6 +163,25 @@ struct ImportRecipeFromURLView: View {
         } footer: {
             Text("A recipe card or a page saved as a PDF, or a recipe written as Markdown or text.")
         }
+    }
+
+    /// The prompt that gets an AI assistant to write a recipe this reads.
+    private var assistantSection: some View {
+        Section {
+            Button(action: copyAssistantPrompt) {
+                Label(copiedPrompt ? "Copied" : "Copy Prompt for Your Assistant",
+                      systemImage: copiedPrompt ? "checkmark" : "doc.on.doc")
+            }
+        } header: {
+            Text("AI Assistant")
+        } footer: {
+            Text("Paste the prompt into an assistant with a photo or a recipe. Then share its reply to Cookbo, or copy the reply and choose Add from Clipboard.")
+        }
+    }
+
+    private func copyAssistantPrompt() {
+        Clipboard.copy(RecipeTextImporter.assistantPrompt)
+        copiedPrompt = true
     }
 
     private var fileButton: some View {

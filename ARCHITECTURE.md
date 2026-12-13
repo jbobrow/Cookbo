@@ -272,7 +272,7 @@ Receive .cookbook.json file
         ↓
 User taps file / selects import
         ↓
-RecipeListView.handleImport()
+RecipeStore.importRecipeFiles()
         ↓
 Read file with security scoped access
         ↓
@@ -286,6 +286,36 @@ RecipeStore.saveRecipe()
         ↓
 Recipe appears in list
 ```
+
+### Importing Recipe Text
+
+An AI assistant's reply, a note, or a Markdown or text file all become a
+recipe through one importer, `Shared/RecipeTextImporter.swift`, shared by
+the app and the share extension.
+
+```
+Share sheet (text or .md)      Add from Clipboard / Add from File /
+        ↓                      opening a file / cookbook://import?text=
+ShareViewController                          ↓
+  SharedRecipe.load()          RecipeStore.pendingImportText
+        ↓                                    ↓
+ShareExtensionView             ImportRecipeFromURLView
+        ↘                          ↙
+     RecipeTextImporter.importRecipe(fromText:)
+        ↓
+Unwrap a chat reply (fenced block, lead-in and sign-off)
+        ↓
+Front matter → Markdown pass (headings, lists, ### groups)
+  or, with no section heading, RecipeParserCore.parseInstagramCaption
+        ↓
+ParsedRecipe preview → Save
+  (the extension writes PendingRecipes/*.json; the app saves directly)
+```
+
+The format assistants are asked for, and the prompt that asks for it
+(`RecipeTextImporter.assistantPrompt`), are on `docs/assistants.html` and
+`docs/llms.txt`. A link to `cookbo.app/add#text=` opens `docs/add.html`,
+which hands the text to the app as `cookbook://import?text=`.
 
 ### Syncing via iCloud
 

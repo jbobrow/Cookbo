@@ -591,6 +591,37 @@ final class RecipeTextImporterTests: XCTestCase {
         XCTAssertEqual(recipe.directions, ["Boil the spaghetti.", "Toss it in the butter."])
     }
 
+    // MARK: - The prompt for assistants
+
+    private func siteFile(_ path: String) throws -> String {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("docs").appendingPathComponent(path)
+        return try String(contentsOf: url, encoding: .utf8)
+    }
+
+    func testAssistantPromptMatchesTheSite() throws {
+        let prompt = RecipeTextImporter.assistantPrompt
+        let page = try siteFile("assistants.html")
+        let shown = try XCTUnwrap(page.range(of: #"(?<=id="prompt">)[^<]*"#, options: .regularExpression)
+            .map { String(page[$0]) })
+        XCTAssertEqual(shown, prompt, "docs/assistants.html shows a different prompt")
+        XCTAssertTrue(try siteFile("llms.txt").contains(prompt), "docs/llms.txt gives a different prompt")
+    }
+
+    func testThePromptsExampleImports() throws {
+        // The example both pages show is the format example these tests use
+        let page = try siteFile("assistants.html")
+        let block = try XCTUnwrap(page.range(of: #"(?<=<pre class="recipe-text">)[^<]*"#, options: .regularExpression)
+            .map { String(page[$0]) })
+        let recipe = try read(block)
+        let expected = try read(example)
+        XCTAssertEqual(recipe.title, expected.title)
+        XCTAssertEqual(recipe.ingredientGroups.map(\.ingredients), expected.ingredientGroups.map(\.ingredients))
+        XCTAssertEqual(recipe.directions, expected.directions)
+        XCTAssertEqual(recipe.notes, expected.notes)
+    }
+
     // MARK: - Errors
 
     func testEmptyText() {
