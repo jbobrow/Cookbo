@@ -71,7 +71,8 @@ A clean, minimalist SwiftUI app for iOS, iPadOS, and macOS that manages multiple
 
 ### Import/Export
 - **Import Recipes**: Add recipes from `.cookbook.json` files
-- **Import from PDF**: Read a recipe card, handout or saved page from a PDF, through Add from PDF or the share sheet
+- **Import from PDF**: Read a recipe card, handout or saved page from a PDF, through Add from File or the share sheet
+- **Import Recipe Text**: Read a recipe written as Markdown or plain text, such as an AI assistant's reply, through the share sheet, Add from Clipboard, Add from File, opening a `.md` or `.txt` file, or a `cookbook://import?text=` link (see [docs/assistants.html](docs/assistants.html))
 - **Import Cookbooks**: Import entire cookbooks with all recipes and categories
 - **Export Recipes**: Share individual recipes as files
 - **Export Cookbooks**: Share complete cookbooks with metadata
@@ -232,6 +233,11 @@ Add these keys if needed:
 1. Receive a `.cookbook.json` file
 2. Open it with the Cookbook app
 3. Recipe is added to your current cookbook
+
+**Import Recipe Text:**
+1. Ask an AI assistant to write the recipe with the prompt from the Import Recipe screen (Copy Prompt for Your Assistant)
+2. Share its reply to Cookbo, copy it and choose **+ › Add from Clipboard**, or tap a `cookbo.app/add` link it writes
+3. Check the preview and save
 
 **Export a Recipe:**
 1. Open the recipe detail view
@@ -401,7 +407,7 @@ ForEach(0..<60, id: \.self) { minute in
 ## Future Enhancements
 
 Potential features to add:
-- Import/Export as Markdown
+- Export as Markdown with the recipe text format, for assistants to read back
 - Drag-n-drop recipe ordering
 
 ## License

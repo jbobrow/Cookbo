@@ -18,6 +18,16 @@ struct WhatsNew {
     /// Every version with something to show, newest first. A version without
     /// an entry shows nothing.
     static let releases: [WhatsNew] = [
+        WhatsNew(version: "1.7", items: [
+            Item(icon: "sparkles", title: "Recipes from AI assistants",
+                 detail: "Ask Claude, ChatGPT or another assistant to write up a recipe, even from a photo of a cookbook page, and share its reply to Cookbo."),
+            Item(icon: "doc.on.clipboard", title: "Add from Clipboard",
+                 detail: "Copied a recipe? Tap + and choose Add from Clipboard to check it and save it."),
+            Item(icon: "doc.text", title: "Add from File",
+                 detail: "Bring in a PDF, Markdown or text file from the + menu, or open one with Cookbo from Files."),
+            Item(icon: "link", title: "Recipe links",
+                 detail: "Tap a cookbo.app link an assistant writes, and its recipe opens in Cookbo, ready to save."),
+        ]),
         WhatsNew(version: "1.6", items: [
             Item(icon: "iphone", title: "Made for iPhone Duo",
                  detail: "Cookbo fits your iPhone Duo however you hold it: shut, open flat, like a book or stood up like a laptop."),

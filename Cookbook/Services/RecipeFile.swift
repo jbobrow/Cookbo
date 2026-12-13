@@ -62,11 +62,35 @@ enum Clipboard {
     /// be a recipe. This looks at the kinds of data on the clipboard, not
     /// the data itself, so iOS shows no paste prompt.
     static var mayHoldRecipe: Bool {
+        // Cookbo's own copy, such as the assistant prompt, isn't a recipe
+        guard changeCount != ownCopyChangeCount else { return false }
         #if os(macOS)
         let types = NSPasteboard.general.types ?? []
         return types.contains(.string) && !types.contains(.URL) && !types.contains(.fileURL)
         #else
         return UIPasteboard.general.hasStrings && !UIPasteboard.general.hasURLs
+        #endif
+    }
+
+    /// Puts text on the clipboard. Writing it asks nothing of the person.
+    static func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+        ownCopyChangeCount = changeCount
+    }
+
+    /// The clipboard's change count after Cookbo last copied to it.
+    private static var ownCopyChangeCount: Int?
+
+    private static var changeCount: Int {
+        #if os(macOS)
+        NSPasteboard.general.changeCount
+        #else
+        UIPasteboard.general.changeCount
         #endif
     }
 

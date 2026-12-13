@@ -488,13 +488,19 @@ struct RecipeListView: View {
         ContentUnavailableView {
             Label("No Recipes Yet", systemImage: "book.closed")
         } description: {
-            Text("Add a recipe by hand, import one from a link, or start with a sample.")
+            Text("Write a recipe of your own, or add one you already have from a link, a file or the clipboard.")
         } actions: {
             VStack(spacing: 12) {
                 Button("New Recipe") { showingAddRecipe = true }
                     .buttonStyle(.borderedProminent)
-                Button("Add from URL") { showingURLImport = true }
-                Button("Add Sample Recipe") { store.addSampleRecipe() }
+                // The + menu's ways in, and the sample to start with
+                Menu("Add Existing Recipe") {
+                    existingRecipeItems
+                    Divider()
+                    Button(action: { store.addSampleRecipe() }) {
+                        Label("Add Sample Recipe", systemImage: "book")
+                    }
+                }
             }
         }
     }
@@ -913,6 +919,12 @@ struct RecipeListView: View {
         Button(action: { showingAddRecipe = true }) {
             Label("New Recipe", systemImage: "plus")
         }
+        existingRecipeItems
+    }
+
+    /// The ways to bring in a recipe that already exists somewhere.
+    @ViewBuilder
+    private var existingRecipeItems: some View {
         Button(action: { showingURLImport = true }) {
             Label("Add from URL", systemImage: "square.and.arrow.down")
         }
