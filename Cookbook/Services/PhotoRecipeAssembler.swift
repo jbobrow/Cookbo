@@ -61,7 +61,7 @@ enum PhotoRecipeAssembler {
             if !draft.servings.isEmpty, page.contains(draft.servings) { notes.append(draft.servings) }
 
             // Ingredients first, so a step can't take their words
-            var placed: [(position: Int, name: String, text: String)] = []
+            var placed: [(position: Int, name: String, text: String, lines: ClosedRange<Int>?)] = []
             var pageNotes: [Found] = []
             for group in draft.ingredientGroups {
                 // Substitutions, variations and tips the model filed as ingredients are notes
@@ -77,7 +77,7 @@ enum PhotoRecipeAssembler {
                 let name = page.hasLine(group.name) ? group.name : ""
                 for ingredient in group.ingredients {
                     if let found = page.find(ingredient, kind: .ingredient) {
-                        placed.append((found.position, name, found.text))
+                        placed.append((found.position, name, found.text, found.lines))
                         if found.toCheck { toCheck.insert(found.text) }
                     } else if ingredient.split(whereSeparator: \.isWhitespace).count >= 8,
                               let found = page.find(ingredient, kind: .note) {
@@ -99,17 +99,31 @@ enum PhotoRecipeAssembler {
             // An ingredient the model left out: a line that starts with an
             // amount and nothing else took, under the heading above it
             for leftover in page.leftoverIngredients() {
-                placed.append((leftover.position, leftover.group, leftover.text))
+                placed.append((leftover.position, leftover.group, leftover.text, nil))
                 toCheck.insert(leftover.text)
             }
 
             // Groups in the order the page shows them
+            var linesAbove: ClosedRange<Int>?
             for item in placed.sorted(by: { $0.position < $1.position }) {
+                // "or shredded" on the line under "1 carrot, peeled into thin
+                // strips" carries it on, though the model listed it apart
+                if let group = groups.last, group.name == item.name, let previous = group.ingredients.last,
+                   let above = linesAbove, let here = item.lines, here.lowerBound == above.upperBound + 1,
+                   continuesIngredient(item.text, after: previous) {
+                    let joined = previous + " " + item.text
+                    groups[groups.count - 1].ingredients[group.ingredients.count - 1] = joined
+                    let wasUnsure = toCheck.remove(previous) != nil
+                    if toCheck.remove(item.text) != nil || wasUnsure { toCheck.insert(joined) }
+                    linesAbove = above.lowerBound...here.upperBound
+                    continue
+                }
                 if let last = groups.last, last.name == item.name {
                     groups[groups.count - 1].ingredients.append(item.text)
                 } else {
                     groups.append(.init(name: item.name, ingredients: [item.text]))
                 }
+                linesAbove = item.lines
             }
             // Steps and notes in the order the page shows them, too
             steps += pageSteps.sorted { $0.position < $1.position }.map(\.text)
@@ -174,6 +188,8 @@ enum PhotoRecipeAssembler {
         var toCheck: Bool
         /// Where on the page it starts, to keep the page's order.
         var position: Int
+        /// The page's lines it covers, when it's on the page.
+        var lines: ClosedRange<Int>? = nil
     }
 
     /// The words on a page in reading order, each knowing its line, and
@@ -325,7 +341,8 @@ enum PhotoRecipeAssembler {
             if kind == .step { result = withoutStepNumber(result) }
             if kind != .note { result = fixingMisreadNumbers(result, isIngredient: kind == .ingredient) }
             let unsure = containsFraction(result) && (start...end).contains { !unsureLines.isDisjoint(with: words[$0].lines) }
-            return Found(text: result, toCheck: unsure || hasOddAmount(result), position: start)
+            return Found(text: result, toCheck: unsure || hasOddAmount(result), position: start,
+                         lines: words[start].lines[0]...(words[end].lines.last ?? words[start].lines[0]))
         }
 
         /// Lines that start with an amount, such as "200 ml (7 fl oz) dashi",
@@ -424,6 +441,19 @@ enum PhotoRecipeAssembler {
         let name = name.lowercased().trimmingCharacters(in: CharacterSet.letters.inverted)
         return name.range(of: #"^(?:substitut\w*|swaps?|variations?|veganiz\w*|make it vegan|gluten[- ]free|notes?|tips?|serving (?:suggestions?|ideas?)|storage|make ahead)$"#,
                           options: .regularExpression) != nil
+    }
+
+    private static let joiningWords: Set<String> = ["or", "and", "plus", "to", "for", "with", "into", "about", "then", "optional", "of"]
+
+    /// Whether a line carries on the ingredient above it: it opens with a
+    /// joining word or a bracket, as "or shredded" does, or the one above
+    /// stops on a comma or a joining word.
+    static func continuesIngredient(_ text: String, after previous: String) -> Bool {
+        let first = text.split(separator: " ").first.map { $0.lowercased() } ?? ""
+        if text.hasPrefix("(") || joiningWords.contains(first) { return true }
+        if let last = previous.last, ",-–".contains(last) { return true }
+        let lastWord = previous.split(separator: " ").last.map { $0.lowercased() } ?? ""
+        return joiningWords.contains(lastWord)
     }
 
     /// "½", "1-2", "3/4", or an "I" the recognizer read for a "1".

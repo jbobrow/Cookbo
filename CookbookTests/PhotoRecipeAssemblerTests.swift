@@ -354,4 +354,29 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
         XCTAssertEqual(result.recipe.ingredients, ["2 slices bread", "1 tbsp honey"])
         XCTAssertEqual(result.toCheck, ["1 tbsp honey"])
     }
+
+    func testAContinuationTheModelListedApartJoinsTheIngredientAbove() {
+        let page = lines([
+            "Platter",
+            "1 carrot, peeled into thin strips",
+            "or shredded",
+            "50 g (2 oz) all-purpose",
+            "flour",
+            "sunflower oil, for frying",
+            "Arrange everything on a plate.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Platter",
+            ingredientGroups: [.init(name: "", ingredients: [
+                "1 carrot, peeled into thin strips", "or shredded",
+                "50 g (2 oz) all-purpose flour", "sunflower oil, for frying",
+            ])],
+            steps: ["Arrange everything on a plate."]
+        )
+        XCTAssertEqual(assemble(page, draft).recipe.ingredients, [
+            "1 carrot, peeled into thin strips or shredded",
+            "50 g (2 oz) all-purpose flour",
+            "sunflower oil, for frying",
+        ])
+    }
 }
