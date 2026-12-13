@@ -1023,4 +1023,19 @@ final class RecipeTextImporterTests: XCTestCase {
         XCTAssertEqual(recipe.directions, RecipeParserCore.parseInstagramCaption(text).directions)
         XCTAssertFalse(recipe.directions.contains { $0.hasPrefix("For the dough") })
     }
+
+    func testWovenPage_amountsAPhotoMisreads() {
+        // "1" set in some typefaces reads as "I", and "¾" can lose its numerals
+        let recipe = RecipeTextImporter.wovenRecipe(fromText: """
+        Honey Butter
+        Place in a bowl:
+        / cup butter, softened
+        I tablespoon honey
+        Mash until smooth. Add:
+        I cup chopped walnuts
+        Spread on warm toast.
+        """)
+        XCTAssertEqual(recipe?.ingredients, ["/ cup butter, softened", "I tablespoon honey", "I cup chopped walnuts"])
+        XCTAssertEqual(recipe?.directions.count, 3)
+    }
 }

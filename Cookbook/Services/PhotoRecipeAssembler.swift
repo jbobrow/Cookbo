@@ -100,7 +100,7 @@ enum PhotoRecipeAssembler {
             // amount and nothing else took, under the heading above it
             for leftover in page.leftoverIngredients() {
                 placed.append((leftover.position, leftover.group, leftover.text, nil))
-                toCheck.insert(leftover.text)
+                if leftover.toCheck { toCheck.insert(leftover.text) }
             }
 
             // Groups in the order the page shows them
@@ -205,6 +205,8 @@ enum PhotoRecipeAssembler {
         var words: [Word] = []
         var unsureLines: Set<Int> = []
         private var taken: [Bool] = []
+        /// What took each word.
+        private var takenAs: [Kind?] = []
 
         init(lines: [RecognizedLine]) {
             self.lines = lines
@@ -225,6 +227,7 @@ enum PhotoRecipeAssembler {
                 if isUnsureOfFraction(line) { unsureLines.insert(index) }
             }
             taken = Array(repeating: false, count: words.count)
+            takenAs = Array(repeating: nil, count: words.count)
         }
 
         /// Whether the page shows this text, give or take punctuation and case.
@@ -320,7 +323,10 @@ enum PhotoRecipeAssembler {
             // The same words found twice belong to the first
             let alreadyTaken = (start...end).filter { taken[$0] }.count
             if alreadyTaken * 2 > end - start + 1 { return nil }
-            for index in start...end { taken[index] = true }
+            for index in start...end where !taken[index] {
+                taken[index] = true
+                takenAs[index] = kind
+            }
 
             var pieces: [String] = []
             for index in start...end {
@@ -348,38 +354,62 @@ enum PhotoRecipeAssembler {
         /// Lines that start with an amount, such as "200 ml (7 fl oz) dashi",
         /// that nothing took: an ingredient the model left out. A line that
         /// carries on below it joins it, and a short line above names its group.
-        func leftoverIngredients() -> [(position: Int, group: String, text: String)] {
+        ///
+        /// Lines listed under an instruction, as "Add and mix until well
+        /// combined:" over a run of ingredients, are ingredients too, though
+        /// the model wrote them into that step: the step keeps them as well.
+        func leftoverIngredients() -> [(position: Int, group: String, text: String, toCheck: Bool)] {
             var lineTaken = Array(repeating: false, count: lines.count)
+            var takenOnlyByStep = Array(repeating: true, count: lines.count)
             var firstWord = Array(repeating: words.count, count: lines.count)
             for (index, word) in words.enumerated() {
                 for line in word.lines {
-                    if taken[index] { lineTaken[line] = true }
+                    if taken[index] {
+                        lineTaken[line] = true
+                        if takenAs[index] != .step { takenOnlyByStep[line] = false }
+                    }
                     firstWord[line] = min(firstWord[line], index)
                 }
             }
             func isFree(_ index: Int) -> Bool { lines.indices.contains(index) && !lineTaken[index] }
+            func isInStep(_ index: Int) -> Bool { lines.indices.contains(index) && lineTaken[index] && takenOnlyByStep[index] }
+            /// Under a line that ends in ":", past other amounts and the lines they wrap onto.
+            func isListedUnderInstruction(_ index: Int) -> Bool {
+                var above = index - 1
+                while above >= 0 {
+                    let text = lines[above].text.trimmingCharacters(in: .whitespaces)
+                    if text.hasSuffix(":") { return above < index - 1 || !startsWithAmount(text) }
+                    guard startsWithAmount(text) || text.first?.isLowercase == true || text.first == "(" else { return false }
+                    above -= 1
+                }
+                return false
+            }
 
-            var found: [(position: Int, group: String, text: String)] = []
+            var found: [(position: Int, group: String, text: String, toCheck: Bool)] = []
             var index = 0
             while index < lines.count {
                 let text = lines[index].text
-                guard isFree(index), startsWithAmount(text), !isTimeOrYield(text),
+                let listed = isInStep(index) && isListedUnderInstruction(index)
+                guard isFree(index) || listed, startsWithAmount(text), !isTimeOrYield(text),
                       text.split(whereSeparator: \.isWhitespace).count <= 10 else {
                     index += 1
                     continue
                 }
                 var ingredient = text
                 var next = index + 1
-                while isFree(next), let first = lines[next].text.first, first.isLowercase || first == "(" {
+                while isFree(next) || (listed && isInStep(next)), let first = lines[next].text.first,
+                      first.isLowercase || first == "(" {
                     ingredient += " " + lines[next].text
                     next += 1
                 }
                 // The heading over a run of them, such as "Sauce"
                 var group = ""
-                var above = index - 1
-                while above >= 0, isFree(above), startsWithAmount(lines[above].text) { above -= 1 }
-                if isFree(above), isGroupHeading(lines[above].text) { group = lines[above].text }
-                found.append((firstWord[index], group, ingredient))
+                if !listed {
+                    var above = index - 1
+                    while above >= 0, isFree(above), startsWithAmount(lines[above].text) { above -= 1 }
+                    if isFree(above), isGroupHeading(lines[above].text) { group = lines[above].text }
+                }
+                found.append((firstWord[index], group, fixingMisreadNumbers(ingredient, isIngredient: true), !listed))
                 index = next
             }
             return found
@@ -514,7 +544,8 @@ enum PhotoRecipeAssembler {
         text.range(of: #"^\s*/|\d\s*/\s*[¼½¾⅓⅔⅛⅜⅝⅞]|[¼½¾⅓⅔⅛⅜⅝⅞]\s*/"#, options: .regularExpression) != nil
     }
 
-    private static let leadingAmount = #"^\s*(?:\d+(?:[.,/]\d+)?(?:\s*[-–]\s*\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[¼½¾⅓⅔⅛⅜⅝⅞])\s*(?=[\p{L}(])"#
+    /// Also "I cup" read for "1 cup" and "/ cup" for "¾ cup".
+    private static let leadingAmount = #"^\s*(?:\d+(?:[.,/]\d+)?(?:\s*[-–]\s*\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[¼½¾⅓⅔⅛⅜⅝⅞]|(?:[Il]|/)(?=\s+(?i:cups?|tbsps?|tsps?|tablespoons?|teaspoons?|large|medium|small|cloves?|cans?|pounds?|lbs?|ounces?|oz|pinch|sticks?|slices?|heads?|bunch|handful)\b))\s*(?=[\p{L}(])"#
 
     static func startsWithAmount(_ text: String) -> Bool {
         text.range(of: leadingAmount, options: .regularExpression) != nil

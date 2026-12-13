@@ -379,4 +379,30 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
             "sunflower oil, for frying",
         ])
     }
+
+    func testIngredientsListedUnderAnInstructionStayIngredients() {
+        // The model wrote the ingredients into the step and left them off its list
+        let page = lines([
+            "Loaf",
+            "Place in food processor:",
+            "¾ cup onion",
+            "Pulse until chopped. Add and mix until well combined:",
+            "1 cup flour",
+            "I tsp salt",
+            "Bake for 30 minutes.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Loaf",
+            ingredientGroups: [.init(name: "", ingredients: ["¾ cup onion"])],
+            steps: [
+                "Place in food processor: ¾ cup onion",
+                "Pulse until chopped. Add and mix until well combined: 1 cup flour, 1 tsp salt",
+                "Bake for 30 minutes.",
+            ]
+        )
+        let result = assemble(page, draft)
+        XCTAssertEqual(result.recipe.ingredients, ["¾ cup onion", "1 cup flour", "1 tsp salt"])
+        XCTAssertEqual(result.recipe.directions.count, 3)
+        XCTAssertTrue(result.toCheck.isEmpty)
+    }
 }

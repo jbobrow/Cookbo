@@ -794,9 +794,10 @@ enum RecipeTextImporter {
 
     // MARK: - Woven text
 
-    /// An amount opening a line: "2 cups", "1½ tbsp", "¾ cup", "3/4 cup", "2-3 cloves".
+    /// An amount opening a line: "2 cups", "1½ tbsp", "¾ cup", "3/4 cup", "2-3 cloves",
+    /// and as a photo's text can read them, "I cup" for "1 cup" and "/ cup" for "¾ cup".
     private static let leadingAmount = regex(
-        #"^\s*(?:[-*•▪]\s*)?(?:\d+(?:[.,/]\d+)?(?:\s*[-–]\s*\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[\d/]*[¼½¾⅓⅔⅛⅜⅝⅞])\s*(?=[a-z("])"#
+        #"^\s*(?:[-*•▪]\s*)?(?:\d+(?:[.,/]\d+)?(?:\s*[-–]\s*\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[\d/]*[¼½¾⅓⅔⅛⅜⅝⅞]|(?:[Il]|/)(?=\s+(?:cups?|tbsps?|tsps?|tablespoons?|teaspoons?|large|medium|small|cloves?|cans?|pounds?|lbs?|ounces?|oz|pinch|sticks?|slices?|heads?|bunch|handful)\b))\s*(?=[a-z("])"#
     )
     /// An amount and a unit: where a second ingredient starts on a line that runs two together.
     private static let amountWithUnit = regex(
