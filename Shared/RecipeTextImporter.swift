@@ -148,8 +148,11 @@ enum RecipeTextImporter {
         + #"|do you want|want me to|if you(?:'d|’d| would)? like|bon app[eé]tit)\b)"#
     )
 
+    /// The label ChatGPT puts over a block of writing, copied with the reply.
+    private static let blockLabel = regex(#"^(?:writing|document)$"#)
+
     private static func isChat(_ line: String) -> Bool {
-        matches(chatLine, plain(line))
+        matches(chatLine, plain(line)) || matches(blockLabel, plain(line))
     }
 
     /// Drops chat before the first heading and after the last section.
@@ -331,6 +334,14 @@ enum RecipeTextImporter {
         return text.split(whereSeparator: \.isWhitespace).count <= maxWords
     }
 
+    private static let servingHeading = regex(#"^serving\s+(?:suggestions?|ideas?)$"#)
+
+    /// A line that is only a heading for notes: "Notes", "Tips", "Serving Ideas".
+    private static func isNotesHeading(_ line: String) -> Bool {
+        let name = plain(line).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+        return section(named: name) == .notes || matches(servingHeading, name)
+    }
+
     private static let headingYield = regex(#"\(\s*((?:serves|servings?|makes|yields?)\b[^)]*?)\s*\)"#)
 
     /// The yield a heading carries: "Ingredients (serves 4)" → "Serves 4".
@@ -347,42 +358,73 @@ enum RecipeTextImporter {
         case source(String)
     }
 
-    private static let timeLine = regex(#"^(prep(?:aration)?|cook(?:ing)?)(?:\s+time)?\s*:\s*(.+)$"#)
+    /// A time label: prep, or cook and bake, which both fill the cook time.
+    private static let timeLabel = #"(?:prep(?:aration)?|cook(?:ing)?|bak(?:e|ing))(?:\s+time)?\s*:"#
+    private static let timeLine = regex(#"^("# + timeLabel + #")\s*(.+)$"#)
     private static let sourceLine = regex(#"^source\s*:\s*(.+)$"#)
 
-    /// `Prep: 10 minutes`, `**Cook time:** 1 hr`, `- Source: https://…`.
-    private static func meta(_ line: String) -> Meta? {
+    /// `Prep: 10 minutes`, `**Cook time:** 1 hr`, `- Source: https://…`, and
+    /// any text after a time: "Bake: 1 hour Cool before slicing" leaves
+    /// "Cool before slicing".
+    private static func meta(_ line: String) -> (meta: Meta, rest: String)? {
         let item = strippingListMarker(line).text
         if let groups = capture(timeLine, plain(item)) {
-            let seconds = duration(groups[2])
+            let (time, rest) = splittingDuration(groups[2])
+            let seconds = duration(time)
             guard seconds > 0 else { return nil }
-            return groups[1].lowercased().hasPrefix("prep") ? .prep(seconds) : .cook(seconds)
+            return (groups[1].lowercased().hasPrefix("prep") ? .prep(seconds) : .cook(seconds), rest)
         }
         // A source keeps its link, so `[Site](https://…)` still gives the address.
         let unbolded = item.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
         if let value = capture(sourceLine, unbolded)?[1].trimmingCharacters(in: .whitespaces), !value.isEmpty {
-            return .source(value)
+            return (.source(value), "")
         }
         return nil
     }
 
-    /// Between pieces of a meta line: ` | `, ` · `, `; `, or the space before a
-    /// second time, as in "Prep: 25 minutes Cook: 35 minutes".
-    private static let metaSeparator = regex(#"\s+[|·•]\s+|;\s+|\s+(?=(?:prep(?:aration)?|cook(?:ing)?)(?:\s+time)?\s*:)"#)
+    /// Between pieces of a meta line: ` | `, ` · ` or `; `.
+    private static let metaSeparator = regex(#"\s+[|·•]\s+|;\s+"#)
+    /// The space before a second time on a line that opens with one, as in
+    /// "Prep: 25 minutes Cook: 35 minutes". Not in a step such as
+    /// "First bake: Cover with foil".
+    private static let secondTime = regex(#"\s+(?="# + timeLabel + #")"#)
 
     /// The times and source on a line, and what's left of it once they're
     /// taken: "Serves 4 · Prep: 10 min · Cook: 15 min" leaves "Serves 4".
     private static func takingMeta(from line: String) -> (metas: [Meta], rest: String) {
-        let pieces = replacing(metaSeparator, in: line, with: "\u{1F}").components(separatedBy: "\u{1F}")
-        guard pieces.count > 1 else {
-            return meta(line).map { ([$0], "") } ?? ([], line)
+        var separated = replacing(metaSeparator, in: line, with: "\u{1F}")
+        if matches(timeLine, plain(strippingListMarker(line).text)) {
+            separated = replacing(secondTime, in: separated, with: "\u{1F}")
         }
         var metas: [Meta] = []
         var rest: [String] = []
-        for piece in pieces {
-            if let meta = meta(piece) { metas.append(meta) } else { rest.append(piece) }
+        for piece in separated.components(separatedBy: "\u{1F}") {
+            if let (meta, leftover) = meta(piece) {
+                metas.append(meta)
+                if !leftover.isEmpty { rest.append(leftover) }
+            } else {
+                rest.append(piece)
+            }
         }
         return (metas, metas.isEmpty ? line : rest.joined(separator: " · "))
+    }
+
+    private static let durationGap = regex(#"^[\s,]*(?:and|&|\+)?[\s,]*$"#)
+
+    /// A time value split after its last duration: "50–60 minutes Preheat
+    /// oven" → ("50–60 minutes", "Preheat oven"). "1 hr 15 min" stays whole.
+    private static func splittingDuration(_ value: String) -> (time: String, rest: String) {
+        let text = value as NSString
+        var end = 0
+        for match in durationPart.matches(in: value, range: NSRange(location: 0, length: text.length)) {
+            if end > 0 {
+                let gap = text.substring(with: NSRange(location: end, length: match.range.location - end))
+                guard matches(durationGap, gap) else { break }
+            }
+            end = match.range.location + match.range.length
+        }
+        guard end > 0 else { return (value, "") }
+        return (text.substring(to: end), text.substring(from: end).trimmingCharacters(in: .whitespaces))
     }
 
     private static let durationPart = regex(#"(\d+(?:[.,]\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)(?![a-z])"#)
@@ -755,6 +797,12 @@ enum RecipeTextImporter {
         parts.ingredientGroups = parsed.ingredientGroups
         parts.directions = parsed.directions
         parts.notes.insert(parsed.notes, at: 0)
+        // A notes heading the caption parser kept as a step, such as "Serving
+        // Suggestions": it and the steps after it are notes.
+        if let start = parts.directions.firstIndex(where: { isNotesHeading($0) }) {
+            parts.addNote(parts.directions[start...].joined(separator: "\n"))
+            parts.directions.removeSubrange(start...)
+        }
         parts.notes.removeAll { $0.isEmpty }
         if parts.prepDuration == 0 { parts.prepDuration = parsed.prepDuration }
         if parts.cookDuration == 0 { parts.cookDuration = parsed.cookDuration }

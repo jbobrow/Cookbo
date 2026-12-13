@@ -854,4 +854,84 @@ final class RecipeTextImporterTests: XCTestCase {
         XCTAssertEqual(recipe.prepDuration, 2 * 60)
         XCTAssertEqual(recipe.cookDuration, 3 * 60)
     }
+
+    // MARK: - A cookbook page photographed, written up by ChatGPT
+
+    private func assertVeggiePate(_ recipe: ParsedRecipe, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(recipe.title, "Veggie Paté", file: file, line: line)
+        XCTAssertEqual(recipe.prepDuration, 35 * 60, file: file, line: line)
+        XCTAssertEqual(recipe.cookDuration, 60 * 60, file: file, line: line)
+        XCTAssertEqual(recipe.ingredients.count, 15, file: file, line: line)
+        XCTAssertEqual(recipe.ingredients.first, "¾ cup onion, cut into crescents", file: file, line: line)
+        XCTAssertEqual(recipe.directions.count, 9, file: file, line: line)
+        XCTAssertEqual(recipe.directions.last, "Serve: Allow to cool slightly before slicing.", file: file, line: line)
+        XCTAssertTrue(recipe.notes.contains("Serving Suggestions"), file: file, line: line)
+        XCTAssertTrue(recipe.notes.contains("Sprinkle minced parsley"), file: file, line: line)
+    }
+
+    func testPhotoReply_copiedFromTheWritingBlock() throws {
+        // No bullets or numbers: the caption parser reads it, and the serving
+        // suggestions it took for steps go to Notes.
+        assertVeggiePate(try reply("chatgpt-photo-writing-block"))
+    }
+
+    func testPhotoReply_copiedWholeMessage() throws {
+        // ChatGPT's "Writing" label over the block isn't the title.
+        assertVeggiePate(try reply("chatgpt-photo-message"))
+    }
+
+    func testBakingTimeIsTheCookTime() throws {
+        let recipe = try read("""
+        # Loaf
+        Preparation time: 35 minutes Baking time: 50–60 minutes Preheat oven to 350°
+        ## Ingredients
+        - Flour
+        ## Directions
+        1. Bake.
+        """)
+        XCTAssertEqual(recipe.prepDuration, 35 * 60)
+        XCTAssertEqual(recipe.cookDuration, 60 * 60)
+        XCTAssertEqual(recipe.notes, "Preheat oven to 350°")
+    }
+
+    func testServingIdeasInLooseTextGoToNotes() throws {
+        let recipe = try read("""
+        Toast
+        Ingredients
+        2 slices bread
+        Directions
+        Toast the bread.
+        Butter it.
+        Serving ideas
+        Serve with jam.
+        """)
+        XCTAssertEqual(recipe.directions, ["Toast the bread.", "Butter it."])
+        XCTAssertTrue(recipe.notes.hasSuffix("Serving ideas\nServe with jam."))
+    }
+
+    func testATimeLabelInsideAStepStaysInTheStep() throws {
+        let recipe = try read("""
+        Loaf
+        Ingredients
+        1 cup flour
+        Instructions
+        Prepare the pan: Oil a loaf pan.
+        First bake: Cover with foil and bake for 30 minutes.
+        """)
+        XCTAssertEqual(recipe.cookDuration, 0)
+        XCTAssertEqual(recipe.directions.last, "First bake: Cover with foil and bake for 30 minutes.")
+    }
+
+    func testTimeWithHoursAndMinutesStaysWhole() throws {
+        let recipe = try read("""
+        # Stew
+        Cook: 1 hr 15 min, Prep: 20 min
+        ## Ingredients
+        - Beef
+        ## Directions
+        1. Stew it.
+        """)
+        XCTAssertEqual(recipe.cookDuration, 75 * 60)
+        XCTAssertEqual(recipe.prepDuration, 20 * 60)
+    }
 }
