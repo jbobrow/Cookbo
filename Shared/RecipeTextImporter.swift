@@ -68,6 +68,25 @@ enum RecipeTextImporter {
         )
     }
 
+    /// A cookbook page that names its ingredients inside its steps, read as
+    /// one, or nil. For text from a PDF, which otherwise goes to the caption
+    /// parser; the title is empty when the page shows none.
+    static func wovenRecipe(fromText text: String) -> ParsedRecipe? {
+        let lines = normalized(text).components(separatedBy: "\n")
+        guard !lines.contains(where: { sectionHeading($0) != nil }),
+              let parts = readWoven(lines), parts.hasRecipe else { return nil }
+        return ParsedRecipe(
+            title: parts.title,
+            ingredientGroups: parts.ingredientGroups,
+            directions: parts.directions,
+            sourceURL: parts.sourceURL,
+            imageURL: nil,
+            prepDuration: parts.prepDuration,
+            cookDuration: parts.cookDuration,
+            notes: parts.notesText
+        )
+    }
+
     // MARK: - What a read finds
 
     private struct Parts {
@@ -790,6 +809,7 @@ enum RecipeTextImporter {
     private static let pageNumber = regex(#"^\d{1,4}$"#)
     private static let pageFooter = regex(#"^(?:\d{1,4}\s+[\p{L}&' ]{1,30}|[\p{L}&' ]{1,30}\s+\d{1,4})$"#)
     private static let noteLabel = regex(#"^([^:]{1,30}):\s"#)
+    private static let noteLabelInside = regex(#"(?<=[.!?])\s+(?=(?-i:Serving\s+(?:[Ii]deas?|[Ss]uggestions?)|Notes?|Tips?|Variations?)\s*:\s)"#)
 
     private static func isIngredientLine(_ line: String) -> Bool {
         matches(leadingAmount, line)
@@ -829,18 +849,26 @@ enum RecipeTextImporter {
     /// instruction becomes a step that lists the ingredients it names, and
     /// every ingredient goes in one list. Nil when the text isn't laid out so.
     private static func readWoven(_ lines: [String]) -> Parts? {
-        // A line that starts in lower case continues the one above it.
+        // A line continues the one above it when it starts in lower case, or
+        // when the one above is a sentence stopped mid-way: "…bake at 350° for"
+        // over "30 minutes."
         var joined: [String] = []
         for raw in lines where !isRule(raw) {
             let line = plain(raw)
             guard !line.isEmpty else { continue }
-            if let last = joined.last, !endsClause(last), line.first?.isLowercase == true {
+            if let last = joined.last, !endsClause(last),
+               line.first?.isLowercase == true
+                || (isIngredientLine(line) && !isIngredientLine(last)
+                    && last.split(whereSeparator: \.isWhitespace).count >= 8 && !last.contains(": ")) {
                 joined[joined.count - 1] = last + " " + line
             } else {
                 joined.append(line)
             }
         }
-        let units = joined.flatMap { isIngredientLine($0) ? splittingRunTogether($0) : [$0] }
+        // "…golden on top. Serving ideas: …" run onto one line starts the notes on their own.
+        let units = joined
+            .flatMap { replacing(noteLabelInside, in: $0, with: "\u{1F}").components(separatedBy: "\u{1F}") }
+            .flatMap { isIngredientLine($0) ? splittingRunTogether($0) : [$0] }
 
         // Lines ending in ":" with ingredients under them; most must say what to do.
         let leadIns = units.indices.filter { index in

@@ -5,8 +5,10 @@ import PDFKit
 /// Reads a recipe saved as a PDF: a printed web page, a recipe card, a
 /// handout. The text comes off the page in reading order, so step numbers
 /// set in a column of their own rejoin their steps, lines that wrap rejoin
-/// their sentence, and side-by-side columns read one after the other. The
-/// caption parser then sorts it into ingredients, steps and notes.
+/// their sentence, and side-by-side columns read one after the other. A
+/// cookbook page that names its ingredients inside its steps is read as
+/// one; otherwise the caption parser sorts the text into ingredients,
+/// steps and notes.
 enum RecipePDFReader {
 
     typealias ParsedRecipe = RecipeParserCore.ParsedRecipe
@@ -74,20 +76,30 @@ enum RecipePDFReader {
         let text = self.text(from: pages)
         guard !text.isEmpty else { throw ReadError.noText }
 
-        let parsed = RecipeParserCore.parseInstagramCaption(text)
-        guard !parsed.ingredientGroups.isEmpty || !parsed.directions.isEmpty else { throw ReadError.noRecipe }
+        // A cookbook page that names its ingredients inside its steps reads as
+        // one; anything else goes to the caption parser
+        var recipe: ParsedRecipe
+        if let woven = RecipeTextImporter.wovenRecipe(fromText: text) {
+            recipe = woven
+        } else {
+            let parsed = RecipeParserCore.parseInstagramCaption(text)
+            recipe = ParsedRecipe(
+                title: parsed.title,
+                ingredientGroups: parsed.ingredientGroups,
+                directions: parsed.directions,
+                sourceURL: "",
+                imageURL: nil,
+                prepDuration: parsed.prepDuration,
+                cookDuration: parsed.cookDuration,
+                notes: parsed.notes
+            )
+        }
+        guard !recipe.ingredientGroups.isEmpty || !recipe.directions.isEmpty else { throw ReadError.noRecipe }
 
         let fallbackTitle = fallbackTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        return ParsedRecipe(
-            title: parsed.title.isEmpty ? (fallbackTitle.isEmpty ? "Untitled Recipe" : fallbackTitle) : parsed.title,
-            ingredientGroups: parsed.ingredientGroups,
-            directions: parsed.directions,
-            sourceURL: sourceURL.isEmpty ? (printedURL ?? "") : sourceURL,
-            imageURL: nil,
-            prepDuration: parsed.prepDuration,
-            cookDuration: parsed.cookDuration,
-            notes: parsed.notes
-        )
+        if recipe.title.isEmpty { recipe.title = fallbackTitle.isEmpty ? "Untitled Recipe" : fallbackTitle }
+        recipe.sourceURL = sourceURL.isEmpty ? (printedURL ?? "") : sourceURL
+        return recipe
     }
 
     /// "Lentil Mushroom Sliders__66897234….pdf" → "Lentil Mushroom Sliders".
