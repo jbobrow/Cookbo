@@ -11,6 +11,13 @@ class RecipeStore: ObservableObject {
     @Published var shouldShowNewRecipe: Bool = false
     @Published var shouldShowURLImport: Bool = false
     @Published var pendingImportURL: String?
+    /// Recipe text for the import sheet: from the clipboard, a picked file
+    /// or a file opened with Cookbo.
+    @Published var pendingImportText: PendingRecipeText?
+    /// A PDF for the import sheet, picked or opened with Cookbo.
+    @Published var pendingImportPDF: URL?
+    /// The outcome of a file import, shown as an alert over the recipe list.
+    @Published var importAlert: ImportAlert?
     /// Set by a cookbook://cook link (a timer's Live Activity or alert) to
     /// open cook mode at a step.
     @Published var pendingCookStep: CookStepRequest?
@@ -643,6 +650,84 @@ class RecipeStore: ObservableObject {
         updatedRecipe.datesCooked.append(Date())
         saveRecipe(updatedRecipe)
         return updatedRecipe
+    }
+
+    // MARK: - Recipe Files
+
+    /// A file picked in Add from File or opened with Cookbo from Files or
+    /// Finder. Recipe text and PDFs open the import sheet; a recipe Cookbo
+    /// exported imports straight away.
+    func openRecipeFile(_ url: URL) {
+        switch RecipeFile(url: url) {
+        case .text(let text):
+            pendingImportText = text
+        case .pdf(let url):
+            pendingImportPDF = url
+        case .export(let url):
+            importRecipeFiles([url])
+        case nil:
+            importAlert = ImportAlert(
+                title: "Can't Open File",
+                message: "Cookbo can read recipes from PDF, Markdown and text files."
+            )
+        }
+    }
+
+    /// Recipes Cookbo exported as JSON, each saved as a new recipe with its
+    /// checked ingredients cleared. The outcome shows as an alert.
+    func importRecipeFiles(_ urls: [URL]) {
+        var successCount = 0
+        var errorCount = 0
+
+        for url in urls {
+            do {
+                // Ensure we have access to the file
+                let accessing = url.startAccessingSecurityScopedResource()
+                defer {
+                    if accessing {
+                        url.stopAccessingSecurityScopedResource()
+                    }
+                }
+
+                let data = try Data(contentsOf: url)
+                var recipe = try JSONDecoder().decode(Recipe.self, from: data)
+
+                // Generate new ID to avoid conflicts
+                recipe.id = UUID()
+                recipe.dateCreated = Date()
+
+                // Reset checked ingredients for fresh cooking
+                recipe.ingredientSections = recipe.ingredientSections.map { section in
+                    var newSection = section
+                    newSection.ingredients = section.ingredients.map { ingredient in
+                        var newIngredient = ingredient
+                        newIngredient.isChecked = false
+                        return newIngredient
+                    }
+                    return newSection
+                }
+
+                saveRecipe(recipe)
+                successCount += 1
+            } catch {
+                #if DEBUG
+                print("Error importing recipe from \(url.lastPathComponent): \(error)")
+                #endif
+                errorCount += 1
+            }
+        }
+
+        if successCount > 0 {
+            let message = errorCount > 0
+                ? "Imported \(successCount) recipe\(successCount == 1 ? "" : "s"). Failed to import \(errorCount)."
+                : "Successfully imported \(successCount) recipe\(successCount == 1 ? "" : "s")!"
+            importAlert = ImportAlert(title: "Import Complete", message: message)
+        } else if errorCount > 0 {
+            importAlert = ImportAlert(
+                title: "Import Failed",
+                message: "Could not import any recipes. Please check the file format."
+            )
+        }
     }
 
     // MARK: - Collections

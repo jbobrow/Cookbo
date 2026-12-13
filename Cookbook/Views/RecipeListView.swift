@@ -24,11 +24,10 @@ struct RecipeListView: View {
     @State private var showingImportSheet = false
     @State private var showingImportCookbookSheet = false
     @State private var showingURLImport = false
-    @State private var showingPDFPicker = false
-    @State private var pdfToImport: URL?
+    @State private var showingFilePicker = false
+    @State private var clipboardMayHoldRecipe = false
     @State private var showingSettings = false
     @State private var showingCookbookSwitcher = false
-    @State private var importAlert: ImportAlert?
     @State private var recipesToDelete: IndexSet?
     @State private var showingDeleteConfirmation = false
     @State private var isSearching = false
@@ -640,7 +639,7 @@ struct RecipeListView: View {
                             .keyboardShortcut("n", modifiers: .command)
                             .hidden()
                     )
-                    .background { pdfPicker }
+                    .background { filePicker }
             } else {
                 ICloudSetupView()
             }
@@ -649,11 +648,16 @@ struct RecipeListView: View {
             RecipeEditView(recipe: Recipe())
         }
         .sheet(isPresented: $showingURLImport) {
-            ImportRecipeFromURLView(initialURL: store.pendingImportURL ?? "", initialPDF: pdfToImport)
-                .onDisappear {
-                    store.pendingImportURL = nil
-                    pdfToImport = nil
-                }
+            ImportRecipeFromURLView(
+                initialURL: store.pendingImportURL ?? "",
+                initialPDF: store.pendingImportPDF,
+                initialText: store.pendingImportText
+            )
+            .onDisappear {
+                store.pendingImportURL = nil
+                store.pendingImportPDF = nil
+                store.pendingImportText = nil
+            }
         }
         .onChange(of: store.pendingCookStep) { _, _ in openPendingCookLink() }
         // A link that launched the app arrives before the recipes have loaded
@@ -663,6 +667,26 @@ struct RecipeListView: View {
                 showingURLImport = true
             }
         }
+        .onChange(of: store.pendingImportPDF) { _, newValue in
+            if newValue != nil {
+                showingURLImport = true
+            }
+        }
+        .onChange(of: store.pendingImportText) { _, newValue in
+            if newValue != nil {
+                showingURLImport = true
+            }
+        }
+        // Add from Clipboard shows only while the clipboard may hold a recipe
+        .onAppear { clipboardMayHoldRecipe = Clipboard.mayHoldRecipe }
+        .onReceive(NotificationCenter.default.publisher(for: Clipboard.appBecameActive)) { _ in
+            clipboardMayHoldRecipe = Clipboard.mayHoldRecipe
+        }
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+            clipboardMayHoldRecipe = Clipboard.mayHoldRecipe
+        }
+        #endif
         .sheet(isPresented: $showingCookbookSwitcher) {
             CookbookSwitcherView()
         }
@@ -728,7 +752,7 @@ struct RecipeListView: View {
         ) { result in
             handleCookbookImport(result: result)
         }
-        .alert(item: $importAlert) { alert in
+        .alert(item: $store.importAlert) { alert in
             Alert(
                 title: Text(alert.title),
                 message: Text(alert.message),
@@ -786,15 +810,7 @@ struct RecipeListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 HStack (spacing: 12) {
                     Menu {
-                        Button(action: { showingAddRecipe = true }) {
-                            Label("New Recipe", systemImage: "plus")
-                        }
-                        Button(action: { showingURLImport = true }) {
-                            Label("Add from URL", systemImage: "square.and.arrow.down")
-                        }
-                        Button(action: { showingPDFPicker = true }) {
-                            Label("Add from PDF", systemImage: "doc.text")
-                        }
+                        addMenuItems
                     } label: {
                         Label("Add", systemImage: "plus")
                             .labelStyle(.iconOnly)
@@ -853,15 +869,7 @@ struct RecipeListView: View {
         #else
         ToolbarItem(placement: .automatic) {
             Menu {
-                Button(action: { showingAddRecipe = true }) {
-                    Label("New Recipe", systemImage: "plus")
-                }
-                Button(action: { showingURLImport = true }) {
-                    Label("Add from URL", systemImage: "square.and.arrow.down")
-                }
-                Button(action: { showingPDFPicker = true }) {
-                    Label("Add from PDF", systemImage: "doc.text")
-                }
+                addMenuItems
             } label: {
                 Image(systemName: "plus")
             }
@@ -889,14 +897,14 @@ struct RecipeListView: View {
         .accessibilityLabel("Cookbooks")
     }
 
-    /// Add from PDF picks the file first, then opens the import with it. On
-    /// a view of its own, since a view keeps only one file importer working.
-    private var pdfPicker: some View {
+    /// Add from File picks a PDF, Markdown or text file first, then opens
+    /// the import with it. On a view of its own, since a view keeps only one
+    /// file importer working.
+    private var filePicker: some View {
         Color.clear
-            .fileImporter(isPresented: $showingPDFPicker, allowedContentTypes: [.pdf]) { result in
+            .fileImporter(isPresented: $showingFilePicker, allowedContentTypes: RecipeFile.pickableTypes) { result in
                 guard case .success(let url) = result else { return }
-                pdfToImport = url
-                showingURLImport = true
+                store.openRecipeFile(url)
             }
     }
 
@@ -908,9 +916,21 @@ struct RecipeListView: View {
         Button(action: { showingURLImport = true }) {
             Label("Add from URL", systemImage: "square.and.arrow.down")
         }
-        Button(action: { showingPDFPicker = true }) {
-            Label("Add from PDF", systemImage: "doc.text")
+        Button(action: { showingFilePicker = true }) {
+            Label("Add from File", systemImage: "doc.text")
         }
+        if clipboardMayHoldRecipe {
+            Button(action: addFromClipboard) {
+                Label("Add from Clipboard", systemImage: "doc.on.clipboard")
+            }
+        }
+    }
+
+    /// Reads the clipboard into the import sheet, which says so if it
+    /// isn't a recipe. On iOS the system asks to allow the paste first.
+    private func addFromClipboard() {
+        guard let text = Clipboard.text else { return }
+        store.pendingImportText = PendingRecipeText(text: text)
     }
 
     /// Shows onboarding once, on the first launch of an empty cookbook, and
@@ -1095,12 +1115,12 @@ struct RecipeListView: View {
 
             switch importResult {
             case .success(let cookbook):
-                importAlert = ImportAlert(
+                store.importAlert = ImportAlert(
                     title: "Import Successful",
                     message: "Successfully imported '\(cookbook.name)' with all its recipes and categories!"
                 )
             case .failure(let error):
-                importAlert = ImportAlert(
+                store.importAlert = ImportAlert(
                     title: "Import Failed",
                     message: "Could not import cookbook: \(error.localizedDescription)"
                 )
@@ -1110,7 +1130,7 @@ struct RecipeListView: View {
             #if DEBUG
             print("Error selecting file: \(error)")
             #endif
-            importAlert = ImportAlert(
+            store.importAlert = ImportAlert(
                 title: "Import Failed",
                 message: error.localizedDescription
             )
@@ -1120,69 +1140,12 @@ struct RecipeListView: View {
     private func handleImport(result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
-            var successCount = 0
-            var errorCount = 0
-            
-            for url in urls {
-                do {
-                    // Ensure we have access to the file
-                    let accessing = url.startAccessingSecurityScopedResource()
-                    defer {
-                        if accessing {
-                            url.stopAccessingSecurityScopedResource()
-                        }
-                    }
-                    
-                    let data = try Data(contentsOf: url)
-                    var recipe = try JSONDecoder().decode(Recipe.self, from: data)
-                    
-                    // Generate new ID to avoid conflicts
-                    recipe.id = UUID()
-                    recipe.dateCreated = Date()
-                    
-                    // Reset checked ingredients for fresh cooking
-                    recipe.ingredientSections = recipe.ingredientSections.map { section in
-                        var newSection = section
-                        newSection.ingredients = section.ingredients.map { ingredient in
-                            var newIngredient = ingredient
-                            newIngredient.isChecked = false
-                            return newIngredient
-                        }
-                        return newSection
-                    }
-                    
-                    store.saveRecipe(recipe)
-                    successCount += 1
-                } catch {
-                    #if DEBUG
-                    print("Error importing recipe from \(url.lastPathComponent): \(error)")
-                    #endif
-                    errorCount += 1
-                }
-            }
-            
-            // Show result
-            if successCount > 0 {
-                let message = errorCount > 0
-                    ? "Imported \(successCount) recipe\(successCount == 1 ? "" : "s"). Failed to import \(errorCount)."
-                    : "Successfully imported \(successCount) recipe\(successCount == 1 ? "" : "s")!"
-                
-                importAlert = ImportAlert(
-                    title: "Import Complete",
-                    message: message
-                )
-            } else if errorCount > 0 {
-                importAlert = ImportAlert(
-                    title: "Import Failed",
-                    message: "Could not import any recipes. Please check the file format."
-                )
-            }
-            
+            store.importRecipeFiles(urls)
         case .failure(let error):
             #if DEBUG
             print("Error selecting files: \(error)")
             #endif
-            importAlert = ImportAlert(
+            store.importAlert = ImportAlert(
                 title: "Import Failed",
                 message: error.localizedDescription
             )

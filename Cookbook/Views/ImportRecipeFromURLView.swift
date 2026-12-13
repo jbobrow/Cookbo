@@ -62,20 +62,23 @@ struct ImportRecipeFromURLView: View {
     @State private var errorMessage: String?
     @State private var parsedRecipe: RecipeURLImporter.ParsedRecipe?
     @State private var previewImageData: Data?
-    @State private var showingPDFPicker = false
+    @State private var showingFilePicker = false
     private let initialPDF: URL?
+    private let initialText: PendingRecipeText?
 
-    /// `initialPDF` is a file already picked, from Add from PDF.
-    init(initialURL: String = "", initialPDF: URL? = nil) {
+    /// `initialPDF` is a file already picked or opened. `initialText` is
+    /// recipe text from the clipboard, a picked file or an opened one.
+    init(initialURL: String = "", initialPDF: URL? = nil, initialText: PendingRecipeText? = nil) {
         _urlString = State(initialValue: initialURL)
         self.initialPDF = initialPDF
+        self.initialText = initialText
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 urlInputSection
-                pdfSection
+                fileSection
                 if let error = errorMessage {
                     errorSection(error)
                 }
@@ -119,10 +122,12 @@ struct ImportRecipeFromURLView: View {
                     fetchRecipe()
                 } else if let initialPDF, parsedRecipe == nil {
                     importPDF(.success(initialPDF))
+                } else if let initialText, parsedRecipe == nil {
+                    importText(initialText)
                 }
             }
-            .fileImporter(isPresented: $showingPDFPicker, allowedContentTypes: [.pdf]) { result in
-                importPDF(result)
+            .fileImporter(isPresented: $showingFilePicker, allowedContentTypes: RecipeFile.pickableTypes) { result in
+                importFile(result)
             }
         }
     }
@@ -146,19 +151,19 @@ struct ImportRecipeFromURLView: View {
         }
     }
 
-    private var pdfSection: some View {
+    private var fileSection: some View {
         Section {
-            pdfButton
+            fileButton
         } header: {
-            Text("PDF")
+            Text("File")
         } footer: {
-            Text("A recipe card, a handout, or a page saved as a PDF.")
+            Text("A recipe card or a page saved as a PDF, or a recipe written as Markdown or text.")
         }
     }
 
-    private var pdfButton: some View {
-        Button(action: { showingPDFPicker = true }) {
-            Label("Choose a PDF", systemImage: "doc.text")
+    private var fileButton: some View {
+        Button(action: { showingFilePicker = true }) {
+            Label("Choose a File", systemImage: "doc.text")
         }
         .disabled(isLoading)
     }
@@ -308,6 +313,35 @@ struct ImportRecipeFromURLView: View {
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
             let data = try Data(contentsOf: url)
             parsedRecipe = try RecipePDFReader.importRecipe(from: data, fileName: url.lastPathComponent)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func importFile(_ result: Result<URL, Error>) {
+        guard case .success(let url) = result else {
+            if case .failure(let error) = result { errorMessage = error.localizedDescription }
+            return
+        }
+        switch RecipeFile(url: url) {
+        case .pdf(let url):
+            importPDF(.success(url))
+        case .text(let text):
+            importText(text)
+        case .export, nil:
+            parsedRecipe = nil
+            previewImageData = nil
+            errorMessage = "Cookbo can read recipes from PDF, Markdown and text files."
+        }
+    }
+
+    /// Text from the clipboard or a file, such as an assistant's reply.
+    private func importText(_ pending: PendingRecipeText) {
+        errorMessage = nil
+        parsedRecipe = nil
+        previewImageData = nil
+        do {
+            parsedRecipe = try RecipeTextImporter.importRecipe(fromText: pending.text, fallbackTitle: pending.suggestedTitle)
         } catch {
             errorMessage = error.localizedDescription
         }
