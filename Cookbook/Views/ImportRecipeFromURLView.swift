@@ -61,7 +61,6 @@ struct ImportRecipeFromURLView: View {
     @State private var errorMessage: String?
     @State private var parsedRecipe: RecipeURLImporter.ParsedRecipe?
     @State private var previewImageData: Data?
-    @State private var copiedPrompt = false
     private let initialPDF: URL?
     private let initialText: PendingRecipeText?
 
@@ -149,23 +148,16 @@ struct ImportRecipeFromURLView: View {
         }
     }
 
-    /// The prompt that gets an AI assistant to write a recipe this reads.
+    /// Where a recipe from an AI assistant comes in. Its reply is read as it
+    /// is, so there's no prompt to copy first.
     private var assistantSection: some View {
         Section {
-            Button(action: copyAssistantPrompt) {
-                Label(copiedPrompt ? "Copied" : "Copy Prompt for Your Assistant",
-                      systemImage: copiedPrompt ? "checkmark" : "doc.on.doc")
+            Link(destination: URL(string: "https://cookbo.app/assistants")!) {
+                Label("Recipes from AI Assistants", systemImage: "sparkles")
             }
-        } header: {
-            Text("AI Assistant")
         } footer: {
-            Text("Paste the prompt into an assistant with a photo or a recipe. Then share its reply to Cookbo, or copy the reply and choose Add from Clipboard.")
+            Text("Copy a recipe from your AI assistant, then choose Add from Clipboard. Or share its reply to Cookbo.")
         }
-    }
-
-    private func copyAssistantPrompt() {
-        Clipboard.copy(RecipeTextImporter.assistantPrompt)
-        copiedPrompt = true
     }
 
     private var fetchButton: some View {

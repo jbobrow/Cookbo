@@ -236,8 +236,8 @@ Add these keys if needed:
 3. Recipe is added to your current cookbook
 
 **Import Recipe Text:**
-1. Ask an AI assistant to write the recipe with the prompt from the Import Recipe screen (Copy Prompt for Your Assistant)
-2. Share its reply to Cookbo, copy it and choose **+ › Add from Clipboard**, or tap a `cookbo.app/add` link it writes
+1. Ask an AI assistant for a recipe as you normally would; no special prompt is needed
+2. Copy its reply and choose **+ › Add from Clipboard**, share it to Cookbo, or tap a `cookbo.app/add` link it writes
 3. Check the preview and save
 
 **Export a Recipe:**

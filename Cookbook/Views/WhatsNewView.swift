@@ -20,7 +20,7 @@ struct WhatsNew {
     static let releases: [WhatsNew] = [
         WhatsNew(version: "1.7", items: [
             Item(icon: "sparkles", title: "Recipes from AI assistants",
-                 detail: "Ask Claude, ChatGPT or another assistant to write up a recipe, even from a photo of a cookbook page, and share its reply to Cookbo."),
+                 detail: "Ask Claude, ChatGPT or another assistant for a recipe, even from a photo of a cookbook page, then copy its reply into Cookbo. No special prompt needed."),
             Item(icon: "doc.on.clipboard", title: "Add from Clipboard",
                  detail: "Copied a recipe? Tap + and choose Add from Clipboard to check it and save it."),
             Item(icon: "doc.text", title: "Add from File",

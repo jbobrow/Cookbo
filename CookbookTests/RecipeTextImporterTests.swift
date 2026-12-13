@@ -576,7 +576,7 @@ final class RecipeTextImporterTests: XCTestCase {
     }
 
     func testLooseText_stripsMarkdownMarks() throws {
-        // A title heading but no section heading: the caption parser reads it.
+        // A title heading and bare headings over a bulleted, checkbox list.
         let recipe = try read("""
         # Garlic **Butter** Noodles
         Ingredients
@@ -656,5 +656,202 @@ final class RecipeTextImporterTests: XCTestCase {
         let recipe = try read(example.replacingOccurrences(of: "\n", with: "\r\n"))
         XCTAssertEqual(recipe.title, "Lemon Ricotta Pancakes")
         XCTAssertEqual(recipe.directions.count, 3)
+    }
+
+    // MARK: - Replies copied from assistants, with no prompt
+
+    /// A reply saved from an assistant's own Copy button, with no Cookbo prompt.
+    private func reply(_ name: String) throws -> ParsedRecipe {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/AssistantReplies/\(name).txt")
+        return try read(try String(contentsOf: url, encoding: .utf8))
+    }
+
+    func testChatGPTReply() throws {
+        // Bare headings, unbulleted group names, a short title over each step's
+        // paragraph, link captions between steps, serving ideas and tips after.
+        let recipe = try reply("chatgpt-chicken-tikka-masala")
+        XCTAssertEqual(recipe.title, "Homemade Chicken Tikka Masala")
+        XCTAssertEqual(recipe.ingredientGroups.map(\.name),
+                       ["For the chicken marinade", "For the tikka masala sauce", "For garnish"])
+        XCTAssertEqual(recipe.ingredientGroups.map(\.ingredients.count), [11, 15, 3])
+        XCTAssertEqual(recipe.directions.count, 6)
+        XCTAssertEqual(recipe.directions.first, "Marinate the chicken: Mix yogurt, lemon juice, garlic, ginger, "
+                       + "and all marinade spices. Add chicken and coat well. Cover and refrigerate for at least "
+                       + "30 minutes (overnight is even better).")
+        XCTAssertTrue(recipe.directions[5].hasPrefix("Combine and serve: "))
+        XCTAssertFalse(recipe.directions.contains { $0.contains("RecipeTin") })
+        XCTAssertTrue(recipe.notes.hasPrefix("This is a rich, creamy"))
+        XCTAssertTrue(recipe.notes.contains("What to serve with it"))
+        XCTAssertTrue(recipe.notes.contains("- Use chicken thighs:"))
+        XCTAssertTrue(recipe.notes.hasSuffix("adding a splash of cream or water if needed."))
+    }
+
+    func testGeminiReply() throws {
+        // Ingredients in a table grouped by a category column, and no title.
+        let recipe = try reply("gemini-banana-bread")
+        XCTAssertEqual(recipe.title, "Untitled Recipe")
+        XCTAssertEqual(recipe.ingredientGroups.map(\.name), ["Wet", "Dry", "Mix-ins"])
+        XCTAssertEqual(recipe.ingredientGroups.map(\.ingredients.count), [6, 4, 1])
+        XCTAssertEqual(recipe.ingredients.first, "3 large (~1 ½ cups) Overripe bananas (mashed)")
+        XCTAssertEqual(recipe.directions.count, 5)
+        XCTAssertTrue(recipe.directions[0].hasPrefix("Prep oven and pan: 10 minutes. Preheat your oven"))
+        XCTAssertTrue(recipe.notes.hasPrefix("A classic, ultra-moist loaf"))
+        XCTAssertTrue(recipe.notes.hasSuffix("so you don't overbake the loaf."))
+    }
+
+    func testClaudeRecipeCard() throws {
+        // Capitalised bare headings and • bullets.
+        let recipe = try reply("claude-shakshuka")
+        XCTAssertEqual(recipe.title, "Shakshuka")
+        XCTAssertEqual(recipe.ingredients.count, 13)
+        XCTAssertEqual(recipe.ingredients.first, "2 tablespoons olive oil")
+        XCTAssertEqual(recipe.directions.count, 6)
+        XCTAssertTrue(recipe.directions[0].hasPrefix("Soften the vegetables: Heat 2 tablespoons"))
+        XCTAssertTrue(recipe.notes.hasPrefix("Eggs gently poached"))
+        XCTAssertTrue(recipe.notes.hasSuffix("reheated before adding the eggs."))
+    }
+
+    func testBareHeadingsNeedABulletedList() throws {
+        // With bullets, "Ingredients" on its own line is a heading…
+        let bulleted = try read("""
+        Toast
+
+        Ingredients
+        - Bread
+
+        Instructions
+        1. Toast it.
+        """)
+        XCTAssertEqual(bulleted.ingredients, ["Bread"])
+        XCTAssertEqual(bulleted.directions, ["Toast it."])
+
+        // …and an ingredient that happens to be named like one is not.
+        let notAHeading = try read("""
+        ## Ingredients
+        - Notes of vanilla
+        ## Steps
+        1. Stir.
+        """)
+        XCTAssertEqual(notAHeading.ingredients, ["Notes of vanilla"])
+    }
+
+    func testTableWithoutAHeader() throws {
+        let recipe = try read("""
+        # Toast
+        ## Ingredients
+        | 2 slices | Bread |
+        | 1 tbsp | Butter |
+        ## Directions
+        1. Toast and butter.
+        """)
+        XCTAssertEqual(recipe.ingredients, ["2 slices, Bread", "1 tbsp, Butter"])
+    }
+
+    func testTableWithExtraColumns() throws {
+        let recipe = try read("""
+        # Toast
+        ## Ingredients
+        | Ingredient | Amount | Notes |
+        |:--|--:|---|
+        | Bread | 2 slices | sourdough |
+        | Butter | 1 tbsp | |
+        ## Directions
+        1. Toast and butter.
+        """)
+        XCTAssertEqual(recipe.ingredients, ["2 slices Bread, sourdough", "1 tbsp Butter"])
+        XCTAssertEqual(recipe.ingredientGroups.map(\.name), [""])
+    }
+
+    func testLinesBetweenNumberedSteps() throws {
+        let recipe = try read("""
+        # Toast
+        ## Ingredients
+        - Bread
+        ## Directions
+        Bread Basics - Some Site
+
+        1. Toast the bread
+
+        Until golden.
+
+        Butter Guide | Another Site
+
+        2. Butter it.
+
+        Serve right away.
+
+        Goes well with
+        - Jam
+        """)
+        XCTAssertEqual(recipe.directions, ["Toast the bread: Until golden.", "Butter it."])
+        XCTAssertEqual(recipe.notes, "Serve right away.\n\nGoes well with\n- Jam")
+    }
+
+    func testUnnumberedLinesAreSeparateSteps() throws {
+        // Lines that each end a sentence are steps of their own; a line that
+        // stops mid-sentence was wrapped and joins the next.
+        let recipe = try read("""
+        # Toast
+        ## Ingredients
+        - Bread
+        ## Method
+        Toast the bread.
+        Butter it while
+        it's hot.
+        """)
+        XCTAssertEqual(recipe.directions, ["Toast the bread.", "Butter it while it's hot."])
+    }
+
+    func testASentenceIsNotATitle() throws {
+        let recipe = try read("""
+        A quick loaf that needs no mixer.
+
+        ## Ingredients
+        - Flour
+        ## Steps
+        1. Bake.
+        """, fallbackTitle: "Quick Bread")
+        XCTAssertEqual(recipe.title, "Quick Bread")
+        XCTAssertEqual(recipe.notes, "A quick loaf that needs no mixer.")
+    }
+
+    // MARK: - Replies to "Write it for Cookbo: cookbo.app/llms.txt"
+
+    func testChatGPTReplyToTheShortPrompt() throws {
+        let recipe = try reply("chatgpt-with-llms-txt")
+        XCTAssertEqual(recipe.title, "Chicken Tikka Masala")
+        XCTAssertEqual(recipe.prepDuration, 25 * 60)
+        XCTAssertEqual(recipe.cookDuration, 35 * 60)
+        XCTAssertEqual(recipe.ingredientGroups.map(\.name),
+                       ["For the chicken marinade", "For the masala sauce", "For serving"])
+        XCTAssertEqual(recipe.ingredientGroups.map(\.ingredients.count), [12, 17, 3])
+        XCTAssertEqual(recipe.directions.count, 9)
+        XCTAssertTrue(recipe.notes.hasPrefix("- Servings: 4–6."))
+    }
+
+    func testGeminiReplyToTheShortPrompt() throws {
+        // The recipe in a fenced block, with a walkthrough after it.
+        let recipe = try reply("gemini-with-llms-txt")
+        XCTAssertEqual(recipe.title, "Classic Brown Sugar Banana Bread")
+        XCTAssertEqual(recipe.prepDuration, 15 * 60)
+        XCTAssertEqual(recipe.cookDuration, 55 * 60)
+        XCTAssertEqual(recipe.ingredients.count, 11)
+        XCTAssertEqual(recipe.directions.count, 8)
+        XCTAssertFalse(recipe.notes.contains("Walkthrough"))
+    }
+
+    func testTwoTimesOnOneLineWithoutASeparator() throws {
+        let recipe = try read("""
+        # Toast
+        Prep: 2 minutes Cook: 3 minutes
+        ## Ingredients
+        - Bread
+        ## Directions
+        1. Toast it.
+        """)
+        XCTAssertEqual(recipe.prepDuration, 2 * 60)
+        XCTAssertEqual(recipe.cookDuration, 3 * 60)
     }
 }

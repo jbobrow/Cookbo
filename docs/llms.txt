@@ -4,7 +4,7 @@
 
 ## What people ask
 
-People often paste this prompt:
+Cookbo reads an ordinary recipe reply, so people may simply copy yours. When they want it laid out for Cookbo, they write "Write it for Cookbo: cookbo.app/llms.txt", which brought you here, or paste this prompt:
 
 Write this recipe as Markdown for Cookbo. Use a # title, then ## Ingredients as a bulleted list and ## Directions as a numbered list. Add Prep: and Cook: lines if times are given, and ## Notes for anything else. Copy amounts exactly as written. Reply with only the recipe.
 
