@@ -28,9 +28,7 @@ struct CookbookApp: App {
     @AppStorage("textSizeMultiplier") private var textSizeMultiplier: Double = 1.0
     #endif
 
-    private let appGroupID = "group.com.jonbobrow.Cookbook"
     private let pendingURLKey = "pendingImportURL"
-    private let pendingRecipesFolder = "PendingRecipes"
 
     var body: some Scene {
         WindowGroup {
@@ -46,6 +44,10 @@ struct CookbookApp: App {
                 #endif
                 .onOpenURL { url in
                     handleIncomingURL(url)
+                }
+                // The Add Recipe intent saved one while the app was open
+                .onReceive(NotificationCenter.default.publisher(for: PendingRecipes.didAdd)) { _ in
+                    importPendingRecipes()
                 }
         }
         .onChange(of: scenePhase) { _, newPhase in
@@ -146,7 +148,7 @@ struct CookbookApp: App {
         importPendingRecipes()
 
         // Fall back to URL-only import (e.g. from cookbook:// scheme)
-        if let sharedDefaults = UserDefaults(suiteName: appGroupID),
+        if let sharedDefaults = UserDefaults(suiteName: PendingRecipes.appGroupID),
            let urlString = sharedDefaults.string(forKey: pendingURLKey) {
             sharedDefaults.removeObject(forKey: pendingURLKey)
             sharedDefaults.synchronize()
@@ -154,30 +156,10 @@ struct CookbookApp: App {
         }
     }
 
+    /// Adds the recipes the share extension and the Add Recipe intent left
+    /// in the app group, to the current cookbook.
     private func importPendingRecipes() {
-        guard let containerURL = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: appGroupID
-        ) else { return }
-
-        let folder = containerURL.appendingPathComponent(pendingRecipesFolder)
-
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: folder,
-            includingPropertiesForKeys: nil
-        ).filter({ $0.pathExtension == "json" }) else { return }
-
-        let decoder = JSONDecoder()
-
-        for fileURL in files {
-            guard let data = try? Data(contentsOf: fileURL),
-                  let parsed = try? decoder.decode(RecipeParserCore.ParsedRecipe.self, from: data) else {
-                try? FileManager.default.removeItem(at: fileURL)
-                continue
-            }
-
-            // Remove the file immediately so we don't re-import
-            try? FileManager.default.removeItem(at: fileURL)
-
+        for parsed in PendingRecipes.takeAll() {
             let sections = parsed.ingredientGroups.map { group in
                 IngredientSection(name: group.name, ingredients: group.ingredients.map { Ingredient(text: $0) })
             }

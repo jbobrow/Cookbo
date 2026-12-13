@@ -73,6 +73,7 @@ A clean, minimalist SwiftUI app for iOS, iPadOS, and macOS that manages multiple
 - **Import Recipes**: Add recipes from `.cookbook.json` files
 - **Import from PDF**: Read a recipe card, handout or saved page from a PDF, through Add from File or the share sheet
 - **Import Recipe Text**: Read a recipe written as Markdown or plain text, such as an AI assistant's reply, through the share sheet, Add from Clipboard, Add from File, opening a `.md` or `.txt` file, or a `cookbook://import?text=` link (see [docs/assistants.html](docs/assistants.html))
+- **Add Recipe in Shortcuts and Siri**: an App Intent that saves recipe text straight to the current cookbook, with no preview
 - **Import Cookbooks**: Import entire cookbooks with all recipes and categories
 - **Export Recipes**: Share individual recipes as files
 - **Export Cookbooks**: Share complete cookbooks with metadata

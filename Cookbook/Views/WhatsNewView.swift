@@ -27,6 +27,8 @@ struct WhatsNew {
                  detail: "Bring in a PDF, Markdown or text file from the + menu, or open one with Cookbo from Files."),
             Item(icon: "link", title: "Recipe links",
                  detail: "Tap a cookbo.app link an assistant writes, and its recipe opens in Cookbo, ready to save."),
+            Item(icon: "wand.and.stars", title: "Add Recipe in Shortcuts",
+                 detail: "Save a recipe from Shortcuts or Siri: hand Add Recipe some recipe text and it's in your cookbook."),
         ]),
         WhatsNew(version: "1.6", items: [
             Item(icon: "iphone", title: "Made for iPhone Duo",

@@ -162,9 +162,6 @@ import SwiftUI
 
 class ShareViewController: UIViewController {
 
-    private let appGroupID = "group.com.jonbobrow.Cookbook"
-    private let pendingRecipesFolder = "PendingRecipes"
-
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
@@ -202,20 +199,9 @@ class ShareViewController: UIViewController {
         hostingController.didMove(toParent: self)
     }
 
+    /// The app adds it the next time it comes to the front.
     private func saveRecipe(_ recipe: RecipeParser.ParsedRecipe) {
-        guard let containerURL = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: appGroupID
-        ) else { return }
-
-        let folder = containerURL.appendingPathComponent(pendingRecipesFolder)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-
-        let fileName = "\(UUID().uuidString).json"
-        let fileURL = folder.appendingPathComponent(fileName)
-
-        if let data = try? JSONEncoder().encode(recipe) {
-            try? data.write(to: fileURL, options: .atomic)
-        }
+        PendingRecipes.save(recipe)
     }
 
     private func dismiss() {
@@ -228,9 +214,6 @@ import AppKit
 import SwiftUI
 
 class ShareViewController: NSViewController {
-
-    private let appGroupID = "group.com.jonbobrow.Cookbook"
-    private let pendingRecipesFolder = "PendingRecipes"
 
     override func loadView() {
         self.view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 600))
@@ -270,20 +253,9 @@ class ShareViewController: NSViewController {
         view.addSubview(hostingView)
     }
 
+    /// The app adds it the next time it comes to the front.
     private func saveRecipe(_ recipe: RecipeParser.ParsedRecipe) {
-        guard let containerURL = FileManager.default.containerURL(
-            forSecurityApplicationGroupIdentifier: appGroupID
-        ) else { return }
-
-        let folder = containerURL.appendingPathComponent(pendingRecipesFolder)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-
-        let fileName = "\(UUID().uuidString).json"
-        let fileURL = folder.appendingPathComponent(fileName)
-
-        if let data = try? JSONEncoder().encode(recipe) {
-            try? data.write(to: fileURL, options: .atomic)
-        }
+        PendingRecipes.save(recipe)
     }
 
     private func dismiss() {
