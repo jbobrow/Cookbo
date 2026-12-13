@@ -488,12 +488,17 @@ struct RecipeListView: View {
         ContentUnavailableView {
             Label("No Recipes Yet", systemImage: "book.closed")
         } description: {
-            Text("Add a recipe by hand, import one from a link, or start with a sample.")
+            Text("Add a recipe by hand, bring one in from a link, a file or the clipboard, or start with a sample.")
         } actions: {
+            // The + menu's ways in, then the sample
             VStack(spacing: 12) {
                 Button("New Recipe") { showingAddRecipe = true }
                     .buttonStyle(.borderedProminent)
                 Button("Add from URL") { showingURLImport = true }
+                Button("Add from File") { showingFilePicker = true }
+                if clipboardMayHoldRecipe {
+                    Button("Add from Clipboard", action: addFromClipboard)
+                }
                 Button("Add Sample Recipe") { store.addSampleRecipe() }
             }
         }

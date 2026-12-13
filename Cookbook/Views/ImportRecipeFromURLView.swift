@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #else
@@ -62,7 +61,6 @@ struct ImportRecipeFromURLView: View {
     @State private var errorMessage: String?
     @State private var parsedRecipe: RecipeURLImporter.ParsedRecipe?
     @State private var previewImageData: Data?
-    @State private var showingFilePicker = false
     @State private var copiedPrompt = false
     private let initialPDF: URL?
     private let initialText: PendingRecipeText?
@@ -79,7 +77,6 @@ struct ImportRecipeFromURLView: View {
         NavigationStack {
             Form {
                 urlInputSection
-                fileSection
                 if parsedRecipe == nil {
                     assistantSection
                 }
@@ -130,9 +127,6 @@ struct ImportRecipeFromURLView: View {
                     importText(initialText)
                 }
             }
-            .fileImporter(isPresented: $showingFilePicker, allowedContentTypes: RecipeFile.pickableTypes) { result in
-                importFile(result)
-            }
         }
     }
 
@@ -155,16 +149,6 @@ struct ImportRecipeFromURLView: View {
         }
     }
 
-    private var fileSection: some View {
-        Section {
-            fileButton
-        } header: {
-            Text("File")
-        } footer: {
-            Text("A recipe card or a page saved as a PDF, or a recipe written as Markdown or text.")
-        }
-    }
-
     /// The prompt that gets an AI assistant to write a recipe this reads.
     private var assistantSection: some View {
         Section {
@@ -182,13 +166,6 @@ struct ImportRecipeFromURLView: View {
     private func copyAssistantPrompt() {
         Clipboard.copy(RecipeTextImporter.assistantPrompt)
         copiedPrompt = true
-    }
-
-    private var fileButton: some View {
-        Button(action: { showingFilePicker = true }) {
-            Label("Choose a File", systemImage: "doc.text")
-        }
-        .disabled(isLoading)
     }
 
     private var fetchButton: some View {
@@ -338,23 +315,6 @@ struct ImportRecipeFromURLView: View {
             parsedRecipe = try RecipePDFReader.importRecipe(from: data, fileName: url.lastPathComponent)
         } catch {
             errorMessage = error.localizedDescription
-        }
-    }
-
-    private func importFile(_ result: Result<URL, Error>) {
-        guard case .success(let url) = result else {
-            if case .failure(let error) = result { errorMessage = error.localizedDescription }
-            return
-        }
-        switch RecipeFile(url: url) {
-        case .pdf(let url):
-            importPDF(.success(url))
-        case .text(let text):
-            importText(text)
-        case .export, nil:
-            parsedRecipe = nil
-            previewImageData = nil
-            errorMessage = "Cookbo can read recipes from PDF, Markdown and text files."
         }
     }
 
