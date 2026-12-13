@@ -128,7 +128,7 @@ enum RecipeTextImporter {
         let bare = allowsBareHeadings(lines)
         var parts = lines.contains(where: { sectionHeading($0, bare: bare) != nil })
             ? readMarkdown(lines, frontTitle: front.title, bare: bare)
-            : readLoose(lines)
+            : readWoven(lines) ?? readLoose(lines)
 
         if parts.title.isEmpty { parts.title = front.title }
         if parts.sourceURL.isEmpty { parts.sourceURL = front.sourceURL }
@@ -771,6 +771,162 @@ enum RecipeTextImporter {
             }
         }
         return (text.trimmingCharacters(in: .whitespaces), isStep)
+    }
+
+    // MARK: - Woven text
+
+    /// An amount opening a line: "2 cups", "1½ tbsp", "¾ cup", "3/4 cup", "2-3 cloves".
+    private static let leadingAmount = regex(
+        #"^\s*(?:[-*•▪]\s*)?(?:\d+(?:[.,/]\d+)?(?:\s*[-–]\s*\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[\d/]*[¼½¾⅓⅔⅛⅜⅝⅞])\s*(?=[a-z("])"#
+    )
+    /// An amount and a unit: where a second ingredient starts on a line that runs two together.
+    private static let amountWithUnit = regex(
+        #"(?:\d+(?:[./]\d+)?\s*[¼½¾⅓⅔⅛]?|[¼½¾⅓⅔⅛])\s*(?:cups?|tablespoons?|teaspoons?|tbsps?|tsps?|cloves?|large|medium|small|oz|ounces?|lbs?|pounds?|grams?|g|kg|ml|liters?|cans?|pinch(?:es)?|dash(?:es)?|sticks?|slices?|bunch(?:es)?)\b"#
+    )
+    /// A verb that makes "…:" an instruction rather than a group name such as "For the sauce:".
+    private static let instructionVerb = regex(
+        #"\b(?:add|combine|mix|stir|whisk|place|put|blend|pulse|toss|saut[eé]|cook|heat|bring|beat|fold|pour|season|sprinkle|top|process|pur[eé]e|melt|simmer|boil|layer|spread|knead|soak|marinate|roast|bake|fry|grind|chop|mash|serve|garnish)\b"#
+    )
+    private static let pageNumber = regex(#"^\d{1,4}$"#)
+    private static let pageFooter = regex(#"^(?:\d{1,4}\s+[\p{L}&' ]{1,30}|[\p{L}&' ]{1,30}\s+\d{1,4})$"#)
+    private static let noteLabel = regex(#"^([^:]{1,30}):\s"#)
+
+    private static func isIngredientLine(_ line: String) -> Bool {
+        matches(leadingAmount, line)
+    }
+
+    /// Ends a clause, so the next line doesn't continue it.
+    private static func endsClause(_ text: String) -> Bool {
+        guard let last = text.last else { return true }
+        return ".!?:;".contains(last)
+    }
+
+    /// "¾ cup onion, cut into crescents 3 cloves garlic, peeled" → two
+    /// ingredients. Not inside brackets or after a word such as "about".
+    private static func splittingRunTogether(_ line: String) -> [String] {
+        let text = line as NSString
+        let found = amountWithUnit.matches(in: line, range: NSRange(location: 0, length: text.length))
+        guard found.count >= 2 else { return [line] }
+        var pieces: [String] = []
+        var start = 0
+        for match in found where match.range.location > start {
+            let before = text.substring(with: NSRange(location: start, length: match.range.location - start))
+            let opened = before.filter { $0 == "(" }.count - before.filter { $0 == ")" }.count
+            let lastWord = before.split(whereSeparator: \.isWhitespace).last?.lowercased() ?? ""
+            guard opened <= 0, before.last?.isWhitespace == true,
+                  !["about", "approx", "approximately", "plus", "or", "and", "to", "of", "x", "×"].contains(lastWord)
+            else { continue }
+            pieces.append(before.trimmingCharacters(in: .whitespaces))
+            start = match.range.location
+        }
+        pieces.append(text.substring(from: start).trimmingCharacters(in: .whitespaces))
+        return pieces.filter { !$0.isEmpty }
+    }
+
+    /// A cookbook page that names its ingredients inside its steps, as Live
+    /// Text or a word-for-word copy gives it: "Place in food processor:", the
+    /// ingredients, "Pulse until chopped. Add:", more ingredients. Each
+    /// instruction becomes a step that lists the ingredients it names, and
+    /// every ingredient goes in one list. Nil when the text isn't laid out so.
+    private static func readWoven(_ lines: [String]) -> Parts? {
+        // A line that starts in lower case continues the one above it.
+        var joined: [String] = []
+        for raw in lines where !isRule(raw) {
+            let line = plain(raw)
+            guard !line.isEmpty else { continue }
+            if let last = joined.last, !endsClause(last), line.first?.isLowercase == true {
+                joined[joined.count - 1] = last + " " + line
+            } else {
+                joined.append(line)
+            }
+        }
+        let units = joined.flatMap { isIngredientLine($0) ? splittingRunTogether($0) : [$0] }
+
+        // Lines ending in ":" with ingredients under them; most must say what to do.
+        let leadIns = units.indices.filter { index in
+            units[index].hasSuffix(":") && !isIngredientLine(units[index])
+                && units.indices.contains(index + 1) && isIngredientLine(units[index + 1])
+        }
+        let instructions = leadIns.filter { matches(instructionVerb, units[$0]) }
+        guard leadIns.count >= 2, instructions.count * 2 > leadIns.count,
+              units.filter({ isIngredientLine($0) }).count >= 3
+        else { return nil }
+
+        var parts = Parts()
+        var steps: [String] = []
+
+        // Before the first instruction: the title, a description, times and yield.
+        // The title is the name-like line just above the first line that isn't
+        // one, so whatever else the photo caught above it is left out.
+        let preamble = Array(units[..<leadIns[0]])
+        let firstDetail = preamble.firstIndex { endsSentence($0) || $0.contains(": ") } ?? preamble.count
+        let titleIndex = (0..<firstDetail).last { isTitleLike(preamble[$0], maxWords: 8, allowingExclamation: true) && !isIngredientLine(preamble[$0]) }
+        if let titleIndex {
+            parts.title = String(preamble[titleIndex].drop { !$0.isLetter && !$0.isNumber })
+        }
+        for unit in preamble[((titleIndex ?? -1) + 1)...] {
+            let (metas, rest) = takingMeta(from: unit)
+            metas.forEach { parts.apply($0) }
+            if isBlank(rest) { continue }
+            if rest.lowercased().hasPrefix("preheat") { steps.append(rest) } else { parts.addNote(rest) }
+        }
+
+        // A page number and chapter at the foot of the page.
+        var body = Array(units[leadIns[0]...])
+        if let last = body.last, matches(pageFooter, last),
+           last.first(where: \.isLetter)?.isUppercase == true,
+           body.count < 2 || !isIngredientLine(body[body.count - 2]) {
+            // "72 Vegetables" after the last step, not "2 Eggs" after another ingredient.
+            body.removeLast()
+        } else if let number = body.indices.suffix(2).last(where: { matches(pageNumber, body[$0]) }) {
+            let chapter = body.indices.suffix(2).filter { $0 != number && isTitleLike(body[$0], maxWords: 3) }
+            for index in ([number] + chapter).sorted(by: >) { body.remove(at: index) }
+        }
+
+        var ingredients: [String] = []
+        var leadIn: String?
+        var named: [String] = []
+        var notes: [String] = []
+
+        func flushLeadIn() {
+            guard let text = leadIn else { return }
+            steps.append(named.isEmpty ? text : text + " " + named.joined(separator: "; ") + ".")
+            leadIn = nil
+            named = []
+        }
+
+        for unit in body {
+            if !notes.isEmpty {
+                // Notes run to the end; a line that stops mid-sentence continues.
+                if endsClause(notes[notes.count - 1]) { notes.append(unit) } else { notes[notes.count - 1] += " " + unit }
+                continue
+            }
+            if leadIn != nil, isIngredientLine(unit)
+                || (!endsClause(unit) && unit.split(whereSeparator: \.isWhitespace).count <= 6 && !matches(instructionVerb, unit)) {
+                // An ingredient, or one without an amount: "Salt and pepper to taste".
+                ingredients.append(unit)
+                named.append(unit)
+                continue
+            }
+            flushLeadIn()
+            if isIngredientLine(unit) {
+                ingredients.append(unit)
+            } else if isNotesHeading(unit) || capture(noteLabel, unit).map({ isNotesHeading($0[1]) }) == true {
+                notes.append(unit)
+            } else if unit.hasSuffix(":") {
+                leadIn = unit
+            } else if let last = steps.last, !endsClause(last), !last.hasSuffix(".") {
+                steps[steps.count - 1] += " " + unit
+            } else {
+                steps.append(unit)
+            }
+        }
+        flushLeadIn()
+
+        parts.ingredientGroups = [IngredientGroup(name: "", ingredients: ingredients)]
+        parts.directions = steps
+        notes.forEach { parts.addNote($0) }
+        return parts
     }
 
     // MARK: - Loose text
