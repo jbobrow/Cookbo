@@ -125,8 +125,9 @@ enum RecipeTextImporter {
             lines = body
         }
 
-        var parts = lines.contains(where: { sectionHeading($0) != nil })
-            ? readMarkdown(lines, frontTitle: front.title)
+        let bare = allowsBareHeadings(lines)
+        var parts = lines.contains(where: { sectionHeading($0, bare: bare) != nil })
+            ? readMarkdown(lines, frontTitle: front.title, bare: bare)
             : readLoose(lines)
 
         if parts.title.isEmpty { parts.title = front.title }
@@ -147,8 +148,11 @@ enum RecipeTextImporter {
         + #"|do you want|want me to|if you(?:'d|’d| would)? like|bon app[eé]tit)\b)"#
     )
 
+    /// The label ChatGPT puts over a block of writing, copied with the reply.
+    private static let blockLabel = regex(#"^(?:writing|document)$"#)
+
     private static func isChat(_ line: String) -> Bool {
-        matches(chatLine, plain(line))
+        matches(chatLine, plain(line)) || matches(blockLabel, plain(line))
     }
 
     /// Drops chat before the first heading and after the last section.
@@ -296,15 +300,46 @@ enum RecipeTextImporter {
     }
 
     /// A line that opens a known section, in any of the three heading forms,
-    /// with the level of a `#` heading.
-    private static func sectionHeading(_ line: String) -> (section: Section, level: Int?, name: String)? {
+    /// with the level of a `#` heading. With `bare`, a line that is only a
+    /// section's name counts too: "Ingredients", "INSTRUCTIONS".
+    private static func sectionHeading(_ line: String, bare: Bool = false) -> (section: Section, level: Int?, name: String)? {
         if let heading = atxHeading(line) {
             return section(named: heading.text).map { ($0, heading.level, heading.text) }
         }
         if let name = boldHeading(line) ?? colonHeading(line) {
             return section(named: name).map { ($0, nil, name) }
         }
+        if bare, !strippingListMarker(line).isListItem {
+            let name = plain(line)
+            if name.count <= 40 { return section(named: name).map { ($0, nil, name) } }
+        }
         return nil
+    }
+
+    private static let bullet = regex(#"^\s*[-*+•▪–]\s+\S"#)
+
+    /// Bare headings are trusted only in text that lists with bullets, as an
+    /// assistant's copied reply does. Plain text without them goes to the
+    /// caption parser, which reads its bare headings itself.
+    private static func allowsBareHeadings(_ lines: [String]) -> Bool {
+        lines.contains { matches(bullet, $0) }
+    }
+
+    /// A short line that names something rather than says it: no closing
+    /// full stop, question mark or comma.
+    private static func isTitleLike(_ text: String, maxWords: Int, allowingExclamation: Bool = false) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        guard let last = text.last else { return false }
+        if ".?,;".contains(last) || (last == "!" && !allowingExclamation) { return false }
+        return text.split(whereSeparator: \.isWhitespace).count <= maxWords
+    }
+
+    private static let servingHeading = regex(#"^serving\s+(?:suggestions?|ideas?)$"#)
+
+    /// A line that is only a heading for notes: "Notes", "Tips", "Serving Ideas".
+    private static func isNotesHeading(_ line: String) -> Bool {
+        let name = plain(line).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+        return section(named: name) == .notes || matches(servingHeading, name)
     }
 
     private static let headingYield = regex(#"\(\s*((?:serves|servings?|makes|yields?)\b[^)]*?)\s*\)"#)
@@ -323,40 +358,73 @@ enum RecipeTextImporter {
         case source(String)
     }
 
-    private static let timeLine = regex(#"^(prep(?:aration)?|cook(?:ing)?)(?:\s+time)?\s*:\s*(.+)$"#)
+    /// A time label: prep, or cook and bake, which both fill the cook time.
+    private static let timeLabel = #"(?:prep(?:aration)?|cook(?:ing)?|bak(?:e|ing))(?:\s+time)?\s*:"#
+    private static let timeLine = regex(#"^("# + timeLabel + #")\s*(.+)$"#)
     private static let sourceLine = regex(#"^source\s*:\s*(.+)$"#)
 
-    /// `Prep: 10 minutes`, `**Cook time:** 1 hr`, `- Source: https://…`.
-    private static func meta(_ line: String) -> Meta? {
+    /// `Prep: 10 minutes`, `**Cook time:** 1 hr`, `- Source: https://…`, and
+    /// any text after a time: "Bake: 1 hour Cool before slicing" leaves
+    /// "Cool before slicing".
+    private static func meta(_ line: String) -> (meta: Meta, rest: String)? {
         let item = strippingListMarker(line).text
         if let groups = capture(timeLine, plain(item)) {
-            let seconds = duration(groups[2])
+            let (time, rest) = splittingDuration(groups[2])
+            let seconds = duration(time)
             guard seconds > 0 else { return nil }
-            return groups[1].lowercased().hasPrefix("prep") ? .prep(seconds) : .cook(seconds)
+            return (groups[1].lowercased().hasPrefix("prep") ? .prep(seconds) : .cook(seconds), rest)
         }
         // A source keeps its link, so `[Site](https://…)` still gives the address.
         let unbolded = item.replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "__", with: "")
         if let value = capture(sourceLine, unbolded)?[1].trimmingCharacters(in: .whitespaces), !value.isEmpty {
-            return .source(value)
+            return (.source(value), "")
         }
         return nil
     }
 
+    /// Between pieces of a meta line: ` | `, ` · ` or `; `.
     private static let metaSeparator = regex(#"\s+[|·•]\s+|;\s+"#)
+    /// The space before a second time on a line that opens with one, as in
+    /// "Prep: 25 minutes Cook: 35 minutes". Not in a step such as
+    /// "First bake: Cover with foil".
+    private static let secondTime = regex(#"\s+(?="# + timeLabel + #")"#)
 
     /// The times and source on a line, and what's left of it once they're
     /// taken: "Serves 4 · Prep: 10 min · Cook: 15 min" leaves "Serves 4".
     private static func takingMeta(from line: String) -> (metas: [Meta], rest: String) {
-        let pieces = replacing(metaSeparator, in: line, with: "\u{1F}").components(separatedBy: "\u{1F}")
-        guard pieces.count > 1 else {
-            return meta(line).map { ([$0], "") } ?? ([], line)
+        var separated = replacing(metaSeparator, in: line, with: "\u{1F}")
+        if matches(timeLine, plain(strippingListMarker(line).text)) {
+            separated = replacing(secondTime, in: separated, with: "\u{1F}")
         }
         var metas: [Meta] = []
         var rest: [String] = []
-        for piece in pieces {
-            if let meta = meta(piece) { metas.append(meta) } else { rest.append(piece) }
+        for piece in separated.components(separatedBy: "\u{1F}") {
+            if let (meta, leftover) = meta(piece) {
+                metas.append(meta)
+                if !leftover.isEmpty { rest.append(leftover) }
+            } else {
+                rest.append(piece)
+            }
         }
         return (metas, metas.isEmpty ? line : rest.joined(separator: " · "))
+    }
+
+    private static let durationGap = regex(#"^[\s,]*(?:and|&|\+)?[\s,]*$"#)
+
+    /// A time value split after its last duration: "50–60 minutes Preheat
+    /// oven" → ("50–60 minutes", "Preheat oven"). "1 hr 15 min" stays whole.
+    private static func splittingDuration(_ value: String) -> (time: String, rest: String) {
+        let text = value as NSString
+        var end = 0
+        for match in durationPart.matches(in: value, range: NSRange(location: 0, length: text.length)) {
+            if end > 0 {
+                let gap = text.substring(with: NSRange(location: end, length: match.range.location - end))
+                guard matches(durationGap, gap) else { break }
+            }
+            end = match.range.location + match.range.length
+        }
+        guard end > 0 else { return (value, "") }
+        return (text.substring(to: end), text.substring(from: end).trimmingCharacters(in: .whitespaces))
     }
 
     private static let durationPart = regex(#"(\d+(?:[.,]\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|m)(?![a-z])"#)
@@ -399,7 +467,8 @@ enum RecipeTextImporter {
         case other(String)
     }
 
-    private static func readMarkdown(_ lines: [String], frontTitle: String) -> Parts {
+    private static func readMarkdown(_ lines: [String], frontTitle: String, bare: Bool) -> Parts {
+        let lines = lines.map { isRule($0) ? "" : $0 }
         var parts = Parts()
         var mode = Mode.preamble
         /// The `#` level of the heading that opened the current section;
@@ -409,9 +478,34 @@ enum RecipeTextImporter {
         var preamble: [String] = []
         var groupName = ""
         var groupItems: [String] = []
+        var table: TableColumns?
         var step: String?
         var stepLabel: String?
+        /// The current step opened with a marker: `1.`, `- ` or `**Step 1**`.
+        var stepHadMarker = false
+        /// This section's steps are numbered.
+        var sawNumberedStep = false
         var noteLines: [String] = []
+
+        func heading(_ line: String) -> (section: Section, level: Int?, name: String)? {
+            sectionHeading(line, bare: bare)
+        }
+
+        func nextLine(after index: Int) -> String? {
+            lines[(index + 1)...].first { !isBlank($0) }
+        }
+
+        /// Whether a numbered step comes later in the same section.
+        var numberedStepAhead = [Bool](repeating: false, count: lines.count)
+        var ahead = false
+        for index in lines.indices.reversed() {
+            numberedStepAhead[index] = ahead
+            if heading(lines[index]) != nil || (atxHeading(lines[index])?.level ?? 99) <= 2 {
+                ahead = false
+            } else if isNumberedStep(lines[index]) {
+                ahead = true
+            }
+        }
 
         func flushGroup() {
             if !groupItems.isEmpty {
@@ -445,12 +539,15 @@ enum RecipeTextImporter {
             }
         }
 
-        /// The title, if no heading gave one, then the rest as a description.
+        /// The title, if no heading gave one and the first line reads as a
+        /// name rather than a sentence, then the rest as a description.
         func flushPreamble() {
             var lines = preamble
             preamble = []
-            if parts.title.isEmpty, frontTitle.isEmpty, !lines.isEmpty {
-                parts.title = lines.removeFirst()
+            if parts.title.isEmpty, frontTitle.isEmpty, let first = lines.first,
+               isTitleLike(first, maxWords: 12, allowingExclamation: true) {
+                parts.title = first
+                lines.removeFirst()
             }
             parts.addNote(lines.joined(separator: "\n"))
         }
@@ -458,18 +555,16 @@ enum RecipeTextImporter {
         func enter(_ newMode: Mode, level: Int?) {
             switch mode {
             case .preamble: flushPreamble()
-            case .known(.ingredients): flushGroup()
-            case .known(.directions): flushStep(); stepLabel = nil
+            case .known(.ingredients): flushGroup(); table = nil
+            case .known(.directions): flushStep(); stepLabel = nil; sawNumberedStep = false
             case .known(.notes), .other: flushNotes()
             }
             mode = newMode
             sectionLevel = level
         }
 
-        for rawLine in lines {
-            let line = isRule(rawLine) ? "" : rawLine
-
-            if let heading = sectionHeading(line) {
+        for (index, line) in lines.enumerated() {
+            if let heading = heading(line) {
                 enter(.known(heading.section), level: heading.level)
                 if let yield = yield(inHeading: heading.name) { parts.addNote(yield) }
                 continue
@@ -501,7 +596,22 @@ enum RecipeTextImporter {
                 if !isBlank(rest) { preamble.append(plain(rest)) }
 
             case .known(.ingredients):
-                guard !isBlank(line) else { continue }
+                guard !isBlank(line) else { table = nil; continue }
+                if let cells = tableCells(line) {
+                    if cells.allSatisfy({ isTableRule($0) }) { continue }
+                    if table == nil, let next = nextLine(after: index), let rule = tableCells(next), rule.allSatisfy({ isTableRule($0) }) {
+                        table = TableColumns(header: cells)
+                        continue
+                    }
+                    let row = (table ?? TableColumns(header: [])).read(cells)
+                    if let group = row.group, group != groupName {
+                        flushGroup()
+                        groupName = group
+                    }
+                    if let text = row.ingredient.nonEmpty { groupItems.append(text) }
+                    continue
+                }
+                table = nil
                 let item = strippingListMarker(line)
                 if !item.isListItem, let name = boldHeading(line) ?? colonHeading(line) {
                     flushGroup()
@@ -509,6 +619,11 @@ enum RecipeTextImporter {
                 } else if !item.isListItem, line.hasPrefix("  "), !groupItems.isEmpty {
                     // An indented line under an item continues it.
                     groupItems[groupItems.count - 1] += " " + plain(item.text)
+                } else if !item.isListItem, isTitleLike(plain(line), maxWords: 8),
+                          let next = nextLine(after: index), matches(bullet, next) {
+                    // "For the marinade" over a bulleted list names a group.
+                    flushGroup()
+                    groupName = plain(line)
                 } else if let text = plain(item.text).nonEmpty {
                     groupItems.append(text)
                 }
@@ -516,23 +631,46 @@ enum RecipeTextImporter {
             case .known(.directions):
                 if isBlank(line) {
                     // A blank line ends a step, unless it follows a bare "**Step 1**".
-                    if let current = step, !current.isEmpty { flushStep() }
+                    guard let current = step, !current.isEmpty else { continue }
+                    if stepHadMarker, stepLabel == nil, isTitleLike(plain(current), maxWords: 10),
+                       let next = nextLine(after: index), !strippingStepMarker(next).isStep,
+                       heading(next) == nil, atxHeading(next) == nil, boldHeading(next) == nil {
+                        // "1. Marinate the chicken", a blank line, then what to do:
+                        // the short line names the step.
+                        stepLabel = plain(current).trimmingCharacters(in: CharacterSet(charactersIn: ": "))
+                        step = ""
+                    } else {
+                        flushStep()
+                    }
                     continue
                 }
+                if isNumberedStep(line) { sawNumberedStep = true }
                 let item = strippingStepMarker(line)
                 if item.isStep {
                     flushStep()
                     step = item.text
+                    stepHadMarker = true
                 } else if let label = boldHeading(line) {
                     flushStep()
                     stepLabel = label
-                } else if let current = step {
-                    // A wrapped line joins the step above it.
+                } else if let current = step, current.isEmpty || stepHadMarker || !endsSentence(current) {
+                    // A wrapped line, or the body under a marked step, joins the step above.
                     step = current.isEmpty ? item.text : current + " " + item.text
-                } else if line.hasPrefix("  "), let last = parts.directions.indices.last {
+                } else if step == nil, line.hasPrefix("  "), let last = parts.directions.indices.last {
                     parts.directions[last] += " " + plain(item.text)
+                } else if sawNumberedStep, !numberedStepAhead[index] {
+                    // After the last numbered step: serving ideas, tips, a sign-off.
+                    enter(.known(.notes), level: sectionLevel)
+                    noteLines.append(line.trimmingCharacters(in: .whitespaces))
+                } else if isTitleLike(plain(item.text), maxWords: 15),
+                          let next = nextLine(after: index), isNumberedStep(next) {
+                    // A line between numbered steps that names no step: a
+                    // link's caption copied with the reply.
+                    flushStep()
                 } else {
+                    flushStep()
                     step = item.text
+                    stepHadMarker = false
                 }
 
             case .known(.notes), .other:
@@ -543,12 +681,72 @@ enum RecipeTextImporter {
         return parts
     }
 
+    private static func endsSentence(_ text: String) -> Bool {
+        guard let last = plain(text).last else { return false }
+        return ".!?)".contains(last)
+    }
+
+    // MARK: - Tables
+
+    /// `| 2 | Eggs |` → ["2", "Eggs"].
+    private static func tableCells(_ line: String) -> [String]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix("|"), trimmed.count > 1 else { return nil }
+        var cells = trimmed.dropFirst().components(separatedBy: "|")
+        if trimmed.hasSuffix("|") { cells.removeLast() }
+        return cells.map { plain($0) }
+    }
+
+    private static func isTableRule(_ cell: String) -> Bool {
+        !cell.isEmpty && cell.allSatisfy { "-:".contains($0) }
+    }
+
+    /// Which columns of an ingredients table hold what, read from its header.
+    private struct TableColumns {
+        var amount: Int?
+        var ingredient: Int?
+        var group: Int?
+
+        init(header: [String]) {
+            for (column, name) in header.enumerated() {
+                let name = name.lowercased()
+                if amount == nil, ["amount", "quantity", "qty", "measure", "how much"].contains(where: name.contains) {
+                    amount = column
+                } else if ingredient == nil, ["ingredient", "item", "what"].contains(where: name.contains) {
+                    ingredient = column
+                } else if group == nil, ["category", "group", "component", "section", "part", "for"].contains(where: { name == $0 || name.hasPrefix($0 + " ") }) {
+                    group = column
+                }
+            }
+        }
+
+        /// The amount, then the ingredient, then any other column; the group
+        /// column names a group instead.
+        func read(_ cells: [String]) -> (ingredient: String, group: String?) {
+            func cell(_ column: Int?) -> String? {
+                column.flatMap { cells.indices.contains($0) ? cells[$0].nonEmpty : nil }
+            }
+            let others = cells.indices
+                .filter { $0 != amount && $0 != ingredient && $0 != group }
+                .compactMap { cell($0) }
+            let main = [cell(amount), cell(ingredient)].compactMap { $0 }.joined(separator: " ")
+            let text = ([main.nonEmpty].compactMap { $0 } + others).joined(separator: ", ")
+            return (text, cell(group))
+        }
+    }
+
     // MARK: - List markers
 
     private static let listMarker = regex(#"^\s*(?:[-*+•·▪–]|\d{1,3}[.)])\s+"#)
     private static let checkbox = regex(#"^\[[ xX]\]\s*"#)
     private static let boldStep = regex(#"^(?:\*\*|__)\s*(?:step\s*)?\d+\s*[:.)\-–—]?\s*(?:\*\*|__)\s*[:.\-–—]?\s*"#)
     private static let plainStep = regex(#"^step\s*\d+\s*(?:[:.)\-–—]\s*|$)"#)
+    private static let numberedStep = regex(#"^\s*(?:\*\*|__)?\s*(?:step\s*\d+\b|\d{1,3}[.)](?=\s))"#)
+
+    /// `1.`, `2)`, `Step 3:` or `**Step 4**`, not a bullet.
+    private static func isNumberedStep(_ line: String) -> Bool {
+        matches(numberedStep, line)
+    }
 
     /// `- [ ] 1 cup flour` → "1 cup flour". Bullets, checkboxes and `1.` / `1)`.
     private static func strippingListMarker(_ line: String) -> (text: String, isListItem: Bool) {
@@ -599,6 +797,12 @@ enum RecipeTextImporter {
         parts.ingredientGroups = parsed.ingredientGroups
         parts.directions = parsed.directions
         parts.notes.insert(parsed.notes, at: 0)
+        // A notes heading the caption parser kept as a step, such as "Serving
+        // Suggestions": it and the steps after it are notes.
+        if let start = parts.directions.firstIndex(where: { isNotesHeading($0) }) {
+            parts.addNote(parts.directions[start...].joined(separator: "\n"))
+            parts.directions.removeSubrange(start...)
+        }
         parts.notes.removeAll { $0.isEmpty }
         if parts.prepDuration == 0 { parts.prepDuration = parsed.prepDuration }
         if parts.cookDuration == 0 { parts.cookDuration = parsed.cookDuration }

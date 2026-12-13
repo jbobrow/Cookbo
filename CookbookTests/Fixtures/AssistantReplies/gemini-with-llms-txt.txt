@@ -1,0 +1,61 @@
+A classic, moist banana bread built around overripe bananas and melted butter, formatted cleanly for import into Cookbo (`cookbo.app/llms.txt`).
+
+### Cookbo-Ready Format
+
+Cookbo's parser reads standard recipe Markdown with explicit quantities, units, and numbered instructions. Copy the block below directly into Cookbo:
+
+```markdown
+# Classic Brown Sugar Banana Bread
+
+- **Prep Time:** 15 minutes
+- **Cook Time:** 55 minutes
+- **Total Time:** 1 hour 10 minutes
+- **Servings:** 10 slices (1 9x5-inch loaf)
+
+## Ingredients
+
+- 3 medium overripe bananas, mashed (about 1 1/2 cups / 345 g)
+- 1/2 cup (115 g) unsalted butter, melted and slightly cooled
+- 3/4 cup (150 g) packed light brown sugar
+- 2 large eggs, room temperature, beaten
+- 1 teaspoon pure vanilla extract
+- 1/3 cup (80 g) plain whole-milk Greek yogurt or sour cream
+- 1 3/4 cups (220 g) all-purpose flour
+- 1 teaspoon baking soda
+- 1/2 teaspoon fine sea salt
+- 1/2 teaspoon ground cinnamon
+- 3/4 cup (90 g) chopped toasted walnuts or semisweet chocolate chips (optional)
+
+## Instructions
+
+1. Preheat the oven to 350°F (175°C). Grease a 9x5-inch metal loaf pan and line it with a parchment paper sling leaving a 2-inch overhang on the long sides.
+2. In a large mixing bowl, mash the overripe bananas with a fork until mostly smooth with a few small lumps remaining.
+3. Whisk the melted butter, brown sugar, beaten eggs, vanilla extract, and Greek yogurt into the mashed bananas until fully combined.
+4. In a separate medium bowl, whisk together the all-purpose flour, baking soda, sea salt, and ground cinnamon.
+5. Add the dry ingredients to the wet banana mixture and fold gently with a rubber spatula just until no streaks of flour remain. Fold in the walnuts or chocolate chips if using. Do not overmix.
+6. Scrape the batter into the prepared loaf pan and smooth the top.
+7. Bake for 50 to 60 minutes, tenting loosely with aluminum foil at the 40-minute mark if the top browns too quickly, until a toothpick inserted into the center comes out clean or with a few moist crumbs.
+8. Cool the bread in the pan on a wire rack for 15 minutes, then lift it out using the parchment overhang and cool completely before slicing.
+
+```
+
+---
+
+### Step-by-Step Walkthrough
+
+1. **Prep Oven and Pan:** 350°F (175°C) - 9x5-inch metal loaf pan.
+Preheat the oven to 350°F (175°C). Grease the loaf pan and line it with parchment paper leaving a 2-inch overhang so the loaf lifts out cleanly later.
+
+2. **Mash Bananas and Combine Wet Ingredients:**
+Mash 3 medium overripe bananas until mostly smooth. Whisk in 1/2 cup melted butter, 3/4 cup packed brown sugar, 2 room-temperature beaten eggs, 1 tsp vanilla extract, and 1/3 cup Greek yogurt.
+
+3. **Whisk Dry Ingredients:**
+In a separate bowl, combine 1 3/4 cups all-purpose flour, 1 tsp baking soda, 1/2 tsp fine sea salt, and 1/2 tsp ground cinnamon.
+
+4. **Fold Batter Gently:** Stop as soon as flour streaks disappear.
+Fold the dry mixture into the wet ingredients with a spatula, then fold in 3/4 cup chopped walnuts or chocolate chips if using. Overmixing develops gluten and makes the crumb dense.
+
+5. **Bake and Cool:** 50-60 minutes bake + 15 minutes in pan.
+Transfer batter to the pan and bake for 50 to 60 minutes, tenting with foil around minute 40 if browning fast. Cool in the pan for 15 minutes before transferring to a wire rack.
+
+The video below shows the proper batter consistency and folding technique so the crumb stays tender.

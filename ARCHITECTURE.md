@@ -305,16 +305,19 @@ ShareExtensionView             ImportRecipeFromURLView
         ↓
 Unwrap a chat reply (fenced block, lead-in and sign-off)
         ↓
-Front matter → Markdown pass (headings, lists, ### groups)
+Front matter → Markdown pass (headings, lists, ### groups, tables)
   or, with no section heading, RecipeParserCore.parseInstagramCaption
         ↓
 ParsedRecipe preview → Save
   (the extension writes PendingRecipes/*.json; the app saves directly)
 ```
 
-The format assistants are asked for, and the prompt that asks for it
-(`RecipeTextImporter.assistantPrompt`), are on `docs/assistants.html` and
-`docs/llms.txt`. A link to `cookbo.app/add#text=` opens `docs/add.html`,
+An assistant's reply is read as it is copied, with no prompt needed:
+bare headings such as "Ingredients" count when the text has bulleted
+lists, as copied replies do. `CookbookTests/Fixtures/AssistantReplies`
+holds real replies from ChatGPT, Gemini and Claude that the tests read.
+The optional format and prompt (`RecipeTextImporter.assistantPrompt`)
+are on `docs/assistants.html` and `docs/llms.txt`. A link to `cookbo.app/add#text=` opens `docs/add.html`,
 which hands the text to the app as `cookbook://import?text=`.
 
 ### Syncing via iCloud

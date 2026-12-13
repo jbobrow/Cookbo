@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Save a Recipe from an AI Assistant · Cookbo</title>
-  <meta name="description" content="Ask an AI assistant to write up a recipe, even from a photo of a cookbook page, and save it to Cookbo in a tap.">
+  <meta name="description" content="Ask an AI assistant for a recipe, even from a photo of a cookbook page, and save its reply to Cookbo. No special prompt needed.">
   <link rel="icon" type="image/png" href="assets/images/icon-168.png">
   <link rel="apple-touch-icon" href="assets/images/icon-168.png">
   <link rel="stylesheet" href="assets/site.css">
@@ -14,26 +14,28 @@
   <a class="back" href="./"><img src="assets/images/icon-168.png" alt="">Cookbo</a>
 
   <h1>Save a Recipe from an AI Assistant</h1>
-  <p class="lede">An AI assistant such as Claude or ChatGPT can read a recipe from a photo of a cookbook page, a screenshot or a long web page, and write it out for Cookbo. Then it takes a tap or two to save.</p>
+  <p class="lede">Ask Claude, ChatGPT, Gemini or another AI assistant for a recipe, or to read one from a photo of a cookbook page. You don’t need a special prompt: Cookbo reads the reply as it is.</p>
 
-  <h2>What to ask</h2>
-  <p>Give the assistant the photo or the recipe, and add this:</p>
-  <p class="prompt" id="prompt">Write this recipe as Markdown for Cookbo. Use a # title, then ## Ingredients as a bulleted list and ## Directions as a numbered list. Add Prep: and Cook: lines if times are given, and ## Notes for anything else. Copy amounts exactly as written. Reply with only the recipe.</p>
-  <div class="actions">
-    <button class="pill secondary" id="copy-prompt" type="button">Copy Prompt</button>
-  </div>
-  <p>The same prompt is in the app: tap <strong>+</strong>, choose <strong>Add from URL</strong>, and tap <strong>Copy Prompt for Your Assistant</strong>.</p>
-
-  <h2>Three ways into Cookbo</h2>
+  <h2>Save the reply</h2>
   <ul>
-    <li><strong>Share:</strong> tap Share on the assistant’s reply, choose <strong>Cookbo</strong>, check the recipe and tap <strong>Save</strong>.</li>
-    <li><strong>Copy:</strong> copy the reply, open Cookbo, tap <strong>+</strong> and choose <strong>Add from Clipboard</strong>.</li>
+    <li><strong>Copy:</strong> tap the reply’s Copy button, open Cookbo, tap <strong>+</strong> and choose <strong>Add from Clipboard</strong>. When Claude shows a recipe card, use the card’s own Copy button, which copies the whole recipe.</li>
+    <li><strong>Share:</strong> share the reply’s text to <strong>Cookbo</strong>, check the recipe and tap <strong>Save</strong>.</li>
     <li><strong>Link:</strong> ask the assistant for a Cookbo link. Tap it, then <strong>Open in Cookbo</strong>.</li>
   </ul>
   <p>If the assistant gives you a Markdown file instead, open it with Cookbo, or tap <strong>+</strong> and choose <strong>Add from File</strong>.</p>
 
+  <h2>For a tidier recipe</h2>
+  <p>To get times, groups and notes laid out the way Cookbo keeps them, end your request with:</p>
+  <p class="prompt">Write it for Cookbo: cookbo.app/llms.txt</p>
+  <p>That works with assistants that can open web pages. If yours can’t, paste the full prompt instead:</p>
+  <p class="prompt" id="prompt">Write this recipe as Markdown for Cookbo. Use a # title, then ## Ingredients as a bulleted list and ## Directions as a numbered list. Add Prep: and Cook: lines if times are given, and ## Notes for anything else. Copy amounts exactly as written. Reply with only the recipe.</p>
+  <div class="actions">
+    <button class="pill secondary" id="copy-prompt" type="button">Copy Prompt</button>
+  </div>
+  <p>Or set it once: add the prompt to your assistant’s custom instructions or memory, and every recipe it writes will come out ready for Cookbo.</p>
+
   <h2>The format</h2>
-  <p>Cookbo reads a title, then ingredients and steps under their own headings. Prep and cook times, a source link and notes are optional. Near misses import too, so the assistant doesn’t need to get it exactly right.</p>
+  <p>Cookbo reads a title, then ingredients and steps under their own headings. Prep and cook times, a source link and notes are optional. Near misses import too, as does an ordinary reply with no format at all.</p>
   <pre class="recipe-text"># Lemon Ricotta Pancakes
 
 Prep: 10 minutes
