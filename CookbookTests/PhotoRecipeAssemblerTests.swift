@@ -322,4 +322,36 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
                        "I never liked it, as I really disliked mussels.")
         XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("Roast for I hour.", isIngredient: false), "Roast for 1 hour.")
     }
+
+    func testALineTheModelRepeatsIsDropped() {
+        let page = lines([
+            "Salmon",
+            "½ cup sour cream, loosened with",
+            "I tbsp water",
+            "1. Mix with ¼ cup of the oil.",
+        ])
+        let draft = PhotoRecipeDraft(
+            title: "Salmon",
+            // The water again, worded its own way, after the sour cream took it
+            ingredientGroups: [.init(name: "", ingredients: [
+                "½ cup sour cream, loosened with 1 tbsp water", "I tbsp of water",
+            ])],
+            steps: ["Mix with ¼ cup of the oil."]
+        )
+        let result = assemble(page, draft)
+        XCTAssertEqual(result.recipe.ingredients, ["½ cup sour cream, loosened with 1 tbsp water"])
+        XCTAssertTrue(result.toCheck.isEmpty)
+    }
+
+    func testWhatIsntOnThePageStillGetsItsOneFixed() {
+        let page = lines(["Toast", "2 slices bread", "Toast the bread."])
+        let draft = PhotoRecipeDraft(
+            title: "Toast",
+            ingredientGroups: [.init(name: "", ingredients: ["2 slices bread", "I tbsp honey"])],
+            steps: ["Toast the bread."]
+        )
+        let result = assemble(page, draft)
+        XCTAssertEqual(result.recipe.ingredients, ["2 slices bread", "1 tbsp honey"])
+        XCTAssertEqual(result.toCheck, ["1 tbsp honey"])
+    }
 }

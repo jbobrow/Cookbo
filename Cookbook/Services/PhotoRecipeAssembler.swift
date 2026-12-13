@@ -258,8 +258,19 @@ enum PhotoRecipeAssembler {
             guard let match = align(wanted.map(\.key), preferringFree: true),
                   match.matches * 5 >= wanted.count * 3
             else {
-                let text = text.trimmingCharacters(in: .whitespaces)
-                return Found(text: kind == .step ? withoutStepNumber(text) : text, toCheck: true, position: words.count)
+                // Words the page shows but an earlier part already took: the
+                // model said the same thing twice, as "1 tbsp of water" after
+                // "sour cream, loosened with 1 tbsp water"
+                if let repeated = align(wanted.map(\.key), preferringFree: false),
+                   repeated.matches * 5 >= wanted.count * 3,
+                   repeated.range.filter({ taken[$0] }).count * 2 > repeated.range.count {
+                    return nil
+                }
+                // Not on the page: the model's words, marked to check
+                var text = text.trimmingCharacters(in: .whitespaces)
+                if kind == .step { text = withoutStepNumber(text) }
+                if kind != .note { text = fixingMisreadNumbers(text, isIngredient: kind == .ingredient) }
+                return Found(text: text, toCheck: true, position: words.count)
             }
 
             var start = match.range.lowerBound
