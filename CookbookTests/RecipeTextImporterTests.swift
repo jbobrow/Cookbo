@@ -934,4 +934,93 @@ final class RecipeTextImporterTests: XCTestCase {
         XCTAssertEqual(recipe.cookDuration, 75 * 60)
         XCTAssertEqual(recipe.prepDuration, 20 * 60)
     }
+
+    // MARK: - Pages that name their ingredients inside the steps
+
+    func testLiveTextOfACookbookPage() throws {
+        // Vision's text from the photo of the page: a schedule slip in the
+        // background above the title, the title's ornament read as "*", a
+        // misread "3/¾", and the page number and chapter at the foot.
+        let recipe = try reply("live-text-veggie-pate")
+        XCTAssertEqual(recipe.title, "Veggie Paté")
+        XCTAssertEqual(recipe.prepDuration, 35 * 60)
+        XCTAssertEqual(recipe.cookDuration, 60 * 60)
+        XCTAssertEqual(recipe.ingredients.count, 15)
+        XCTAssertEqual(recipe.ingredients[1], "3 cloves garlic, peeled")
+        XCTAssertEqual(recipe.ingredients.last, "1 tablespoon Dijon mustard")
+        XCTAssertEqual(recipe.directions.count, 5)
+        XCTAssertEqual(recipe.directions[0], "Preheat oven to 350°")
+        XCTAssertEqual(recipe.directions[1], "Place in food processor: 3/¾ cup onion, cut into crescents; 3 cloves garlic, peeled.")
+        XCTAssertEqual(recipe.directions[2], "Pulse until chopped coarsely. Add: 1 cup sunflower seeds.")
+        XCTAssertTrue(recipe.directions[3].hasPrefix("Pulse until well combined and chopped finely. Put mixture into a large bowl."))
+        XCTAssertTrue(recipe.directions[4].hasSuffix("continue baking 20-30 minutes until golden on top."))
+        XCTAssertTrue(recipe.notes.hasPrefix("A delicious main course for a festive meal."))
+        XCTAssertTrue(recipe.notes.hasSuffix("Serve with Apricot Dijon Sauce or Golden Gravy. Sprinkle minced parsley on Veggie Paté slices."))
+        XCTAssertFalse(recipe.notes.contains("Lunch"))
+        XCTAssertFalse(recipe.notes.contains("Vegetables"))
+    }
+
+    func testTranscribedPageWithIngredientsRunTogether() throws {
+        // ChatGPT's copy of a word-for-word transcription joins the lines of each list.
+        let recipe = try reply("chatgpt-photo-transcribed")
+        XCTAssertEqual(recipe.title, "Veggie Paté")
+        XCTAssertEqual(recipe.cookDuration, 60 * 60)
+        XCTAssertEqual(recipe.ingredients.count, 15)
+        XCTAssertEqual(Array(recipe.ingredients.prefix(2)), ["¾ cup onion, cut into crescents", "3 cloves garlic, peeled"])
+        XCTAssertEqual(recipe.ingredients[4], "½ cup whole wheat flour")
+        XCTAssertEqual(recipe.directions.count, 5)
+    }
+
+    func testWovenPage_ingredientWithoutAnAmountAndAFooter() throws {
+        let recipe = try read("""
+        Buttered Noodles
+        Bring to a boil in a large pot:
+        4 quarts water
+        1 tablespoon salt
+        Add and cook until tender:
+        1 pound egg noodles
+        Drain and toss with:
+        3 tablespoons butter
+        Black pepper to taste
+        Serve at once.
+        12 Pasta
+        """)
+        XCTAssertEqual(recipe.title, "Buttered Noodles")
+        XCTAssertEqual(recipe.ingredients, ["4 quarts water", "1 tablespoon salt", "1 pound egg noodles",
+                                            "3 tablespoons butter", "Black pepper to taste"])
+        XCTAssertEqual(recipe.directions, [
+            "Bring to a boil in a large pot: 4 quarts water; 1 tablespoon salt.",
+            "Add and cook until tender: 1 pound egg noodles.",
+            "Drain and toss with: 3 tablespoons butter; Black pepper to taste.",
+            "Serve at once.",
+        ])
+    }
+
+    func testWovenPage_amountsInBracketsStayWithTheirIngredient() throws {
+        let recipe = try read("""
+        Flatbread
+        Whisk in a bowl:
+        2 cups flour (about 250 g) 1 teaspoon salt
+        Stir in to make a dough:
+        3/4 cup warm water
+        Knead, rest and roll out.
+        """)
+        XCTAssertEqual(recipe.ingredients, ["2 cups flour (about 250 g)", "1 teaspoon salt", "3/4 cup warm water"])
+    }
+
+    func testGroupLabelsAreNotAWovenPage() throws {
+        // "For the dough:" names a group, so the caption parser reads this as before.
+        let text = """
+        Hand Pies
+        For the dough:
+        2 cups flour
+        1 stick butter
+        For the filling:
+        1 cup apples
+        Roll, fill and bake.
+        """
+        let recipe = try read(text)
+        XCTAssertEqual(recipe.directions, RecipeParserCore.parseInstagramCaption(text).directions)
+        XCTAssertFalse(recipe.directions.contains { $0.hasPrefix("For the dough") })
+    }
 }

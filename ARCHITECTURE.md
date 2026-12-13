@@ -306,7 +306,9 @@ ShareExtensionView             ImportRecipeFromURLView
 Unwrap a chat reply (fenced block, lead-in and sign-off)
         ↓
 Front matter → Markdown pass (headings, lists, ### groups, tables)
-  or, with no section heading, RecipeParserCore.parseInstagramCaption
+  or, with no section heading, a cookbook page that names its
+  ingredients inside its steps ("Place in food processor:", ingredients)
+  or else RecipeParserCore.parseInstagramCaption
         ↓
 ParsedRecipe preview → Save
   (the extension writes PendingRecipes/*.json; the app saves directly)
