@@ -857,27 +857,112 @@ final class RecipeTextImporterTests: XCTestCase {
 
     // MARK: - A cookbook page photographed, written up by ChatGPT
 
-    private func assertVeggiePate(_ recipe: ParsedRecipe, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertEqual(recipe.title, "Veggie Paté", file: file, line: line)
-        XCTAssertEqual(recipe.prepDuration, 35 * 60, file: file, line: line)
-        XCTAssertEqual(recipe.cookDuration, 60 * 60, file: file, line: line)
-        XCTAssertEqual(recipe.ingredients.count, 15, file: file, line: line)
-        XCTAssertEqual(recipe.ingredients.first, "¾ cup onion, cut into crescents", file: file, line: line)
-        XCTAssertEqual(recipe.directions.count, 9, file: file, line: line)
-        XCTAssertEqual(recipe.directions.last, "Serve: Allow to cool slightly before slicing.", file: file, line: line)
+    // A made-up page, laid out as ChatGPT wrote up a real one: its Writing
+    // block copies with no bullets or numbers; the whole message copies with
+    // both, under a "Writing" label. Real pages stay out of the repository.
+    private let writtenUp = """
+    Lentil Walnut Loaf
+
+    A hearty centerpiece for a holiday table.
+
+    Preparation time: 25 minutes
+    Baking time: 40–50 minutes
+    Oven temperature: 375°F
+    Serves: 6
+    Makes: 1 loaf pan
+    Season: All year
+
+    Ingredients
+    ¾ cup celery, chopped
+    2 cloves garlic, sliced
+    1 cup walnuts
+    1½ cups cooked lentils
+    ½ cup rolled oats
+    2 tablespoons soy sauce
+    1 tablespoon tomato paste
+    1 teaspoon dried oregano
+    ½ teaspoon salt
+    Instructions
+    Preheat oven: Preheat oven to 375°F.
+    Prepare the base: Place the celery and garlic in a blender. Blend until fine.
+    Add walnuts: Add the walnuts and blend until well mixed and crumbly.
+    Combine ingredients: Turn the mixture into a mixing bowl and stir in the lentils, oats, soy sauce, tomato paste, oregano, and salt.
+    Prepare the pan: Press the mixture into an oiled 8" × 4" loaf pan.
+    First bake: Bake at 375°F for 25 minutes.
+    Finish baking: Uncover and bake another 15–25 minutes, until firm.
+    Serve: Let rest briefly before slicing.
+    Serving Suggestions
+
+    Serve with mushroom gravy or cranberry relish.
+
+    Top slices with chopped chives before serving.
+    """
+
+    private func assertLentilLoaf(_ recipe: ParsedRecipe, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(recipe.title, "Lentil Walnut Loaf", file: file, line: line)
+        XCTAssertEqual(recipe.prepDuration, 25 * 60, file: file, line: line)
+        XCTAssertEqual(recipe.cookDuration, 50 * 60, file: file, line: line)
+        XCTAssertEqual(recipe.ingredients.count, 9, file: file, line: line)
+        XCTAssertEqual(recipe.ingredients.first, "¾ cup celery, chopped", file: file, line: line)
+        XCTAssertEqual(recipe.directions.count, 8, file: file, line: line)
+        XCTAssertEqual(recipe.directions.last, "Serve: Let rest briefly before slicing.", file: file, line: line)
         XCTAssertTrue(recipe.notes.contains("Serving Suggestions"), file: file, line: line)
-        XCTAssertTrue(recipe.notes.contains("Sprinkle minced parsley"), file: file, line: line)
+        XCTAssertTrue(recipe.notes.contains("Top slices with chopped chives"), file: file, line: line)
     }
 
     func testPhotoReply_copiedFromTheWritingBlock() throws {
         // No bullets or numbers: the caption parser reads it, and the serving
         // suggestions it took for steps go to Notes.
-        assertVeggiePate(try reply("chatgpt-photo-writing-block"))
+        assertLentilLoaf(try read(writtenUp))
     }
 
     func testPhotoReply_copiedWholeMessage() throws {
         // ChatGPT's "Writing" label over the block isn't the title.
-        assertVeggiePate(try reply("chatgpt-photo-message"))
+        assertLentilLoaf(try read("""
+        Absolutely! Here's the recipe typed up and formatted for easy saving or printing.
+
+        Writing
+
+        Lentil Walnut Loaf
+
+        A hearty centerpiece for a holiday table.
+
+        Preparation time: 25 minutes
+        Baking time: 40–50 minutes
+        Oven temperature: 375°F
+        Serves: 6
+        Makes: 1 loaf pan
+        Season: All year
+
+        Ingredients
+
+        - ¾ cup celery, chopped
+        - 2 cloves garlic, sliced
+        - 1 cup walnuts
+        - 1½ cups cooked lentils
+        - ½ cup rolled oats
+        - 2 tablespoons soy sauce
+        - 1 tablespoon tomato paste
+        - 1 teaspoon dried oregano
+        - ½ teaspoon salt
+
+        Instructions
+
+        1. Preheat oven: Preheat oven to 375°F.
+        2. Prepare the base: Place the celery and garlic in a blender. Blend until fine.
+        3. Add walnuts: Add the walnuts and blend until well mixed and crumbly.
+        4. Combine ingredients: Turn the mixture into a mixing bowl and stir in the lentils, oats, soy sauce, tomato paste, oregano, and salt.
+        5. Prepare the pan: Press the mixture into an oiled 8" × 4" loaf pan.
+        6. First bake: Bake at 375°F for 25 minutes.
+        7. Finish baking: Uncover and bake another 15–25 minutes, until firm.
+        8. Serve: Let rest briefly before slicing.
+
+        Serving Suggestions
+
+        Serve with mushroom gravy or cranberry relish.
+
+        Top slices with chopped chives before serving.
+        """))
     }
 
     func testBakingTimeIsTheCookTime() throws {
@@ -938,36 +1023,93 @@ final class RecipeTextImporterTests: XCTestCase {
     // MARK: - Pages that name their ingredients inside the steps
 
     func testLiveTextOfACookbookPage() throws {
-        // Vision's text from the photo of the page: a schedule slip in the
-        // background above the title, the title's ornament read as "*", a
-        // misread "3/¾", and the page number and chapter at the foot.
-        let recipe = try reply("live-text-veggie-pate")
-        XCTAssertEqual(recipe.title, "Veggie Paté")
-        XCTAssertEqual(recipe.prepDuration, 35 * 60)
-        XCTAssertEqual(recipe.cookDuration, 60 * 60)
-        XCTAssertEqual(recipe.ingredients.count, 15)
-        XCTAssertEqual(recipe.ingredients[1], "3 cloves garlic, peeled")
-        XCTAssertEqual(recipe.ingredients.last, "1 tablespoon Dijon mustard")
+        // A made-up page read as Live Text read a real one: a schedule slip in
+        // the background above the title, the title's ornament read as "*", a
+        // misread "3/¾", side-by-side details read in turns, wrapped lines,
+        // and the page number and chapter at the foot.
+        let recipe = try read("""
+        NOOIT
+        Meditation- Ter
+        12:30
+        Lunch
+        * Lentil Walnut Loaf
+        A hearty centerpiece for a holiday table.
+        Preparation time: 25 minutes
+        Serves: 6
+        Baking time: 40-50 minutes
+        Makes: 1 loaf pan
+        Preheat oven to 375°
+        All Year
+        Place in a blender:
+        3/¾ cup celery, chopped
+        2 cloves garlic, sliced
+        Blend until fine. Add:
+        1 cup walnuts
+        Blend until well mixed and crumbly. Turn the mixture
+        into a mixing bowl. Stir in until evenly moistened:
+        1½ cups cooked lentils
+        ½ cup rolled oats
+        2 tablespoons soy sauce
+        1 tablespoon tomato paste
+        1 teaspoon dried oregano
+        ½ teaspoon salt
+        Press into an oiled 8" × 4" loaf pan. Bake at 375° for 25 minutes,
+        then uncover and bake 15-25 minutes more until firm.
+        Serving ideas: Serve with mushroom gravy or
+        cranberry relish. Top with chopped chives.
+        64
+        Mains
+        """)
+        XCTAssertEqual(recipe.title, "Lentil Walnut Loaf")
+        XCTAssertEqual(recipe.prepDuration, 25 * 60)
+        XCTAssertEqual(recipe.cookDuration, 50 * 60)
+        XCTAssertEqual(recipe.ingredients.count, 9)
+        XCTAssertEqual(recipe.ingredients[1], "2 cloves garlic, sliced")
+        XCTAssertEqual(recipe.ingredients.last, "½ teaspoon salt")
         XCTAssertEqual(recipe.directions.count, 5)
-        XCTAssertEqual(recipe.directions[0], "Preheat oven to 350°")
-        XCTAssertEqual(recipe.directions[1], "Place in food processor: 3/¾ cup onion, cut into crescents; 3 cloves garlic, peeled.")
-        XCTAssertEqual(recipe.directions[2], "Pulse until chopped coarsely. Add: 1 cup sunflower seeds.")
-        XCTAssertTrue(recipe.directions[3].hasPrefix("Pulse until well combined and chopped finely. Put mixture into a large bowl."))
-        XCTAssertTrue(recipe.directions[4].hasSuffix("continue baking 20-30 minutes until golden on top."))
-        XCTAssertTrue(recipe.notes.hasPrefix("A delicious main course for a festive meal."))
-        XCTAssertTrue(recipe.notes.hasSuffix("Serve with Apricot Dijon Sauce or Golden Gravy. Sprinkle minced parsley on Veggie Paté slices."))
+        XCTAssertEqual(recipe.directions[0], "Preheat oven to 375°")
+        XCTAssertEqual(recipe.directions[1], "Place in a blender: 3/¾ cup celery, chopped; 2 cloves garlic, sliced.")
+        XCTAssertEqual(recipe.directions[2], "Blend until fine. Add: 1 cup walnuts.")
+        XCTAssertTrue(recipe.directions[3].hasPrefix("Blend until well mixed and crumbly. Turn the mixture into a mixing bowl."))
+        XCTAssertTrue(recipe.directions[4].hasSuffix("then uncover and bake 15-25 minutes more until firm."))
+        XCTAssertTrue(recipe.notes.hasPrefix("A hearty centerpiece for a holiday table."))
+        XCTAssertTrue(recipe.notes.hasSuffix("Serve with mushroom gravy or cranberry relish. Top with chopped chives."))
         XCTAssertFalse(recipe.notes.contains("Lunch"))
-        XCTAssertFalse(recipe.notes.contains("Vegetables"))
+        XCTAssertFalse(recipe.notes.contains("Mains"))
     }
 
     func testTranscribedPageWithIngredientsRunTogether() throws {
         // ChatGPT's copy of a word-for-word transcription joins the lines of each list.
-        let recipe = try reply("chatgpt-photo-transcribed")
-        XCTAssertEqual(recipe.title, "Veggie Paté")
-        XCTAssertEqual(recipe.cookDuration, 60 * 60)
-        XCTAssertEqual(recipe.ingredients.count, 15)
-        XCTAssertEqual(Array(recipe.ingredients.prefix(2)), ["¾ cup onion, cut into crescents", "3 cloves garlic, peeled"])
-        XCTAssertEqual(recipe.ingredients[4], "½ cup whole wheat flour")
+        let recipe = try read("""
+        Lentil Walnut Loaf
+
+        A hearty centerpiece for a holiday table.
+
+        Preparation time: 25 minutes Baking time: 40–50 minutes Preheat oven to 375°
+
+        Serves: 6 Makes: 1 loaf pan All Year
+
+        Place in a blender:
+
+        ¾ cup celery, chopped 2 cloves garlic, sliced
+
+        Blend until fine. Add:
+
+        1 cup walnuts
+
+        Blend until well mixed and crumbly. Turn the mixture into a mixing bowl. Stir in until evenly moistened:
+
+        1½ cups cooked lentils ½ cup rolled oats 2 tablespoons soy sauce 1 tablespoon tomato paste 1 teaspoon dried oregano ½ teaspoon salt
+
+        Press into an oiled 8" x 4" loaf pan. Bake at 375° for 25 minutes, then uncover and bake 15–25 minutes more until firm.
+
+        Serving ideas: Serve with mushroom gravy or cranberry relish. Top with chopped chives.
+        """)
+        XCTAssertEqual(recipe.title, "Lentil Walnut Loaf")
+        XCTAssertEqual(recipe.cookDuration, 50 * 60)
+        XCTAssertEqual(recipe.ingredients.count, 9)
+        XCTAssertEqual(Array(recipe.ingredients.prefix(2)), ["¾ cup celery, chopped", "2 cloves garlic, sliced"])
+        XCTAssertEqual(recipe.ingredients[4], "½ cup rolled oats")
         XCTAssertEqual(recipe.directions.count, 5)
     }
 
@@ -1043,21 +1185,21 @@ final class RecipeTextImporterTests: XCTestCase {
         // The line over the second list came out as nonsense with no colon
         let recipe = RecipeTextImporter.wovenRecipe(fromText: """
         Loaf
-        Place in food processor:
-        3/4 cup onion
-        3 cloves garlic
-        Pulse until chopped. Add:
-        1 cup sunflower seeds
+        Place in a blender:
+        3/4 cup celery
+        2 cloves garlic
+        Blend until fine. Add:
+        1 cup walnuts
         Put a tie Well. mined mix top we fine, fur mixture
-        1 large potato, grated
-        1/2 cup flour
+        1 cup cooked lentils
+        1/2 cup oats
         1 teaspoon salt
         Pour into a loaf pan and bake at 350° for
         30 minutes. Cool before slicing.
         """)
         XCTAssertEqual(recipe?.ingredients, [
-            "3/4 cup onion", "3 cloves garlic", "1 cup sunflower seeds",
-            "1 large potato, grated", "1/2 cup flour", "1 teaspoon salt",
+            "3/4 cup celery", "2 cloves garlic", "1 cup walnuts",
+            "1 cup cooked lentils", "1/2 cup oats", "1 teaspoon salt",
         ])
         XCTAssertEqual(recipe?.directions.last, "Pour into a loaf pan and bake at 350° for 30 minutes. Cool before slicing.")
     }

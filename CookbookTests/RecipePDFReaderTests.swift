@@ -179,53 +179,54 @@ final class RecipePDFReaderTests: XCTestCase {
     }
 
     func testReadsACookbookPageThatNamesItsIngredientsInsideItsSteps() throws {
+        // A made-up page, laid out as a cookbook names its ingredients in its steps
         let lines = [
-            "Veggie Paté",
-            "A delicious main course for a festive meal.",
-            "Preparation time: 35 minutes",
-            "Baking time: 50–60 minutes",
-            "Serves: 6–8",
-            "Preheat oven to 350°",
-            "Place in food processor:",
-            "    ¾ cup onion, cut into crescents",
-            "    3 cloves garlic, peeled",
-            "Pulse until chopped coarsely. Add:",
-            "    1 cup sunflower seeds",
-            "Pulse until well combined and chopped finely. Put mixture into a large",
-            "bowl. Add and mix until well combined:",
-            "    1 large russet potato peeled and grated",
-            "    ½ cup whole wheat flour",
-            "    1 tablespoon Dijon mustard",
-            "Pour into oiled 9\" x 5\" loaf pan. Cover with foil and bake at 350° for",
-            "30 minutes. Uncover and continue baking 20–30 minutes until golden on top.",
-            "Serving ideas: Serve with Apricot Dijon Sauce or Golden Gravy.",
+            "Lentil Walnut Loaf",
+            "A hearty centerpiece for a holiday table.",
+            "Preparation time: 25 minutes",
+            "Baking time: 40–50 minutes",
+            "Serves: 6",
+            "Preheat oven to 375°",
+            "Place in a blender:",
+            "    ¾ cup celery, chopped",
+            "    2 cloves garlic, sliced",
+            "Blend until fine. Add:",
+            "    1 cup walnuts",
+            "Blend until well mixed and crumbly. Turn the mixture into a mixing",
+            "bowl. Stir in until evenly moistened:",
+            "    1½ cups cooked lentils",
+            "    ½ cup rolled oats",
+            "    1 teaspoon dried oregano",
+            "Press into an oiled 8\" x 4\" loaf pan. Bake at 375° for",
+            "25 minutes. Uncover and bake 15–25 minutes more until firm.",
+            "Serving ideas: Serve with mushroom gravy or cranberry relish.",
         ]
         var placed = lines.enumerated().map { index, line -> (String, CGFloat, CGFloat) in
             let indent: CGFloat = line.hasPrefix("    ") ? 90 : 72
             return (line.trimmingCharacters(in: .whitespaces), indent, 700 - CGFloat(index) * 14)
         }
-        placed.append(("72", 72, 30))   // the page number, in the bottom margin
+        placed.append(("64", 72, 30))   // the page number, in the bottom margin
         let recipe = try RecipePDFReader.importRecipe(from: makePDF(placed), fileName: "scan.pdf")
 
-        XCTAssertEqual(recipe.title, "Veggie Paté")
-        XCTAssertEqual(recipe.prepDuration, 35 * 60)
-        XCTAssertEqual(recipe.cookDuration, 60 * 60)
+        XCTAssertEqual(recipe.title, "Lentil Walnut Loaf")
+        XCTAssertEqual(recipe.prepDuration, 25 * 60)
+        XCTAssertEqual(recipe.cookDuration, 50 * 60)
         XCTAssertEqual(recipe.ingredients, [
-            "¾ cup onion, cut into crescents", "3 cloves garlic, peeled", "1 cup sunflower seeds",
-            "1 large russet potato peeled and grated", "½ cup whole wheat flour", "1 tablespoon Dijon mustard",
+            "¾ cup celery, chopped", "2 cloves garlic, sliced", "1 cup walnuts",
+            "1½ cups cooked lentils", "½ cup rolled oats", "1 teaspoon dried oregano",
         ])
         XCTAssertEqual(recipe.directions, [
-            "Preheat oven to 350°",
-            "Place in food processor: ¾ cup onion, cut into crescents; 3 cloves garlic, peeled.",
-            "Pulse until chopped coarsely. Add: 1 cup sunflower seeds.",
-            "Pulse until well combined and chopped finely. Put mixture into a large bowl. "
-                + "Add and mix until well combined: 1 large russet potato peeled and grated; "
-                + "½ cup whole wheat flour; 1 tablespoon Dijon mustard.",
-            "Pour into oiled 9\" x 5\" loaf pan. Cover with foil and bake at 350° for 30 minutes. "
-                + "Uncover and continue baking 20–30 minutes until golden on top.",
+            "Preheat oven to 375°",
+            "Place in a blender: ¾ cup celery, chopped; 2 cloves garlic, sliced.",
+            "Blend until fine. Add: 1 cup walnuts.",
+            "Blend until well mixed and crumbly. Turn the mixture into a mixing bowl. "
+                + "Stir in until evenly moistened: 1½ cups cooked lentils; "
+                + "½ cup rolled oats; 1 teaspoon dried oregano.",
+            "Press into an oiled 8\" x 4\" loaf pan. Bake at 375° for 25 minutes. "
+                + "Uncover and bake 15–25 minutes more until firm.",
         ])
-        XCTAssertEqual(recipe.notes, "A delicious main course for a festive meal.\n\nServes: 6–8\n\n"
-                       + "Serving ideas: Serve with Apricot Dijon Sauce or Golden Gravy.")
+        XCTAssertEqual(recipe.notes, "A hearty centerpiece for a holiday table.\n\nServes: 6\n\n"
+                       + "Serving ideas: Serve with mushroom gravy or cranberry relish.")
     }
 
     func testNotAPDF() {
