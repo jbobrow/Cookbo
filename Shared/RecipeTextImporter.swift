@@ -794,9 +794,10 @@ enum RecipeTextImporter {
 
     // MARK: - Woven text
 
-    /// An amount opening a line: "2 cups", "1½ tbsp", "¾ cup", "3/4 cup", "2-3 cloves".
+    /// An amount opening a line: "2 cups", "1½ tbsp", "¾ cup", "3/4 cup", "2-3 cloves",
+    /// and as a photo's text can read them, "I cup" for "1 cup" and "/ cup" for "¾ cup".
     private static let leadingAmount = regex(
-        #"^\s*(?:[-*•▪]\s*)?(?:\d+(?:[.,/]\d+)?(?:\s*[-–]\s*\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[\d/]*[¼½¾⅓⅔⅛⅜⅝⅞])\s*(?=[a-z("])"#
+        #"^\s*(?:[-*•▪]\s*)?(?:\d+(?:[.,/]\d+)?(?:\s*[-–]\s*\d+)?\s*[¼½¾⅓⅔⅛⅜⅝⅞]?|[\d/]*[¼½¾⅓⅔⅛⅜⅝⅞]|(?:[Il]|/)(?=\s+(?:cups?|tbsps?|tsps?|tablespoons?|teaspoons?|large|medium|small|cloves?|cans?|pounds?|lbs?|ounces?|oz|pinch|sticks?|slices?|heads?|bunch|handful)\b))\s*(?=[a-z("])"#
     )
     /// An amount and a unit: where a second ingredient starts on a line that runs two together.
     private static let amountWithUnit = regex(
@@ -808,6 +809,8 @@ enum RecipeTextImporter {
     )
     private static let pageNumber = regex(#"^\d{1,4}$"#)
     private static let pageFooter = regex(#"^(?:\d{1,4}\s+[\p{L}&' ]{1,30}|[\p{L}&' ]{1,30}\s+\d{1,4})$"#)
+    /// "30 minutes", "1-2 hours", "350°": a time or temperature opening a line.
+    private static let timeAmount = regex(#"^\s*\d+(?:\s*[-–]\s*\d+)?\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|°|degrees)"#)
     private static let noteLabel = regex(#"^([^:]{1,30}):\s"#)
     private static let noteLabelInside = regex(#"(?<=[.!?])\s+(?=(?-i:Serving\s+(?:[Ii]deas?|[Ss]uggestions?)|Notes?|Tips?|Variations?)\s*:\s)"#)
 
@@ -850,15 +853,16 @@ enum RecipeTextImporter {
     /// every ingredient goes in one list. Nil when the text isn't laid out so.
     private static func readWoven(_ lines: [String]) -> Parts? {
         // A line continues the one above it when it starts in lower case, or
-        // when the one above is a sentence stopped mid-way: "…bake at 350° for"
-        // over "30 minutes."
+        // when the one above is a sentence stopped mid-way and the line opens
+        // with a time: "…bake at 350° for" over "30 minutes." Never an
+        // ingredient: under a line the camera garbled, each would join the next.
         var joined: [String] = []
         for raw in lines where !isRule(raw) {
             let line = plain(raw)
             guard !line.isEmpty else { continue }
             if let last = joined.last, !endsClause(last),
                line.first?.isLowercase == true
-                || (isIngredientLine(line) && !isIngredientLine(last)
+                || (matches(timeAmount, line) && !isIngredientLine(last)
                     && last.split(whereSeparator: \.isWhitespace).count >= 8 && !last.contains(": ")) {
                 joined[joined.count - 1] = last + " " + line
             } else {
@@ -923,6 +927,8 @@ enum RecipeTextImporter {
             named = []
         }
 
+        /// The last step was the line just above, so a line it wraps onto can carry it on.
+        var stepIsOpen = false
         for unit in body {
             if !notes.isEmpty {
                 // Notes run to the end; a line that stops mid-sentence continues.
@@ -939,14 +945,17 @@ enum RecipeTextImporter {
             flushLeadIn()
             if isIngredientLine(unit) {
                 ingredients.append(unit)
+                stepIsOpen = false
             } else if isNotesHeading(unit) || capture(noteLabel, unit).map({ isNotesHeading($0[1]) }) == true {
                 notes.append(unit)
             } else if unit.hasSuffix(":") {
                 leadIn = unit
-            } else if let last = steps.last, !endsClause(last), !last.hasSuffix(".") {
+                stepIsOpen = false
+            } else if stepIsOpen, let last = steps.last, !endsClause(last) {
                 steps[steps.count - 1] += " " + unit
             } else {
                 steps.append(unit)
+                stepIsOpen = true
             }
         }
         flushLeadIn()

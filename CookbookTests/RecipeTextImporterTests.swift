@@ -1023,4 +1023,42 @@ final class RecipeTextImporterTests: XCTestCase {
         XCTAssertEqual(recipe.directions, RecipeParserCore.parseInstagramCaption(text).directions)
         XCTAssertFalse(recipe.directions.contains { $0.hasPrefix("For the dough") })
     }
+
+    func testWovenPage_amountsAPhotoMisreads() {
+        // "1" set in some typefaces reads as "I", and "¾" can lose its numerals
+        let recipe = RecipeTextImporter.wovenRecipe(fromText: """
+        Honey Butter
+        Place in a bowl:
+        / cup butter, softened
+        I tablespoon honey
+        Mash until smooth. Add:
+        I cup chopped walnuts
+        Spread on warm toast.
+        """)
+        XCTAssertEqual(recipe?.ingredients, ["/ cup butter, softened", "I tablespoon honey", "I cup chopped walnuts"])
+        XCTAssertEqual(recipe?.directions.count, 3)
+    }
+
+    func testWovenPage_anInstructionTheCameraGarbledDoesntSwallowTheIngredients() {
+        // The line over the second list came out as nonsense with no colon
+        let recipe = RecipeTextImporter.wovenRecipe(fromText: """
+        Loaf
+        Place in food processor:
+        3/4 cup onion
+        3 cloves garlic
+        Pulse until chopped. Add:
+        1 cup sunflower seeds
+        Put a tie Well. mined mix top we fine, fur mixture
+        1 large potato, grated
+        1/2 cup flour
+        1 teaspoon salt
+        Pour into a loaf pan and bake at 350° for
+        30 minutes. Cool before slicing.
+        """)
+        XCTAssertEqual(recipe?.ingredients, [
+            "3/4 cup onion", "3 cloves garlic", "1 cup sunflower seeds",
+            "1 large potato, grated", "1/2 cup flour", "1 teaspoon salt",
+        ])
+        XCTAssertEqual(recipe?.directions.last, "Pour into a loaf pan and bake at 350° for 30 minutes. Cool before slicing.")
+    }
 }

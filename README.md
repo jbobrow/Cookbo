@@ -240,6 +240,11 @@ Add these keys if needed:
 2. Copy its reply and choose **+ › Add from Clipboard**, share it to Cookbo, or tap a `cookbo.app/add` link it writes
 3. Check the preview and save
 
+**Add from Camera** (devices with Apple Intelligence; **Add from Photo** on a Mac):
+1. Tap **+ › Add from Camera**, then **Take Photos** to scan up to four pages, or **Choose Photos** to pick them from your library
+2. Cookbo reads the text on the device and Apple's on-device model sorts it into a recipe, keeping the page's own words
+3. Check any line marked ⚠︎ against the photo (often a ¼ read for a ¾), then save
+
 **Export a Recipe:**
 1. Open the recipe detail view
 2. Tap the share button
