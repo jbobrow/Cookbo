@@ -511,6 +511,29 @@ enum PhotoRecipeAssembler {
         }
     }
 
+    /// Two readings of the same word: the same, one letter apart ("o1l",
+    /// "oil"), or both amounts, which the two readers may read differently.
+    private static func alike(_ a: String, _ b: String) -> Bool {
+        if same(a, b) { return true }
+        let isAmount: (String) -> Bool = { !$0.isEmpty && $0.allSatisfy { $0.isNumber } }
+        if isAmount(a) && isAmount(b) { return true }
+        guard a.count >= 3, b.count >= 3, abs(a.count - b.count) <= 1 else { return false }
+        return editDistance(a, b) <= 1
+    }
+
+    private static func editDistance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        var previous = Array(0...b.count)
+        for (i, x) in a.enumerated() {
+            var current = [i + 1]
+            for (j, y) in b.enumerated() {
+                current.append(min(previous[j + 1] + 1, current[j] + 1, previous[j] + (x == y ? 0 : 1)))
+            }
+            previous = current
+        }
+        return previous[b.count]
+    }
+
     /// "1½" in "1½ tablespoons lemon juice"; empty without one.
     static func leadingAmount(of text: String) -> String {
         guard let range = text.range(of: #"^\s*[\d¼½¾⅓⅔⅛⅜⅝⅞/.\-–\s]*[\d¼½¾⅓⅔⅛⅜⅝⅞]"#, options: .regularExpression) else { return "" }
@@ -528,7 +551,7 @@ enum PhotoRecipeAssembler {
         var best = (score: 0, row: 0, column: 0)
         for row in 1...rows {
             for column in 1...columns {
-                let isSame = same(keys[window.lowerBound + column - 1], wanted[row - 1])
+                let isSame = alike(keys[window.lowerBound + column - 1], wanted[row - 1])
                 let diagonal = score[row - 1][column - 1] + (isSame ? 3 : -2)
                 let up = score[row - 1][column] - 1
                 let left = score[row][column - 1] - 1
@@ -543,7 +566,7 @@ enum PhotoRecipeAssembler {
         while row > 0, column > 0, score[row][column] > 0 {
             switch step[row][column] {
             case 1:
-                if same(keys[window.lowerBound + column - 1], wanted[row - 1]) { matches += 1 }
+                if alike(keys[window.lowerBound + column - 1], wanted[row - 1]) { matches += 1 }
                 first = column - 1
                 firstRow = row - 1
                 row -= 1; column -= 1
@@ -625,15 +648,28 @@ enum PhotoRecipeAssembler {
 
     /// Whether the recognizer's other readings of a line disagree about a
     /// fraction, as when it can't tell ¼ from ¾.
+    ///
+    /// Also where they read the amount differently, as "1¼" and "¼".
     static func isUnsureOfFraction(_ line: RecognizedLine) -> Bool {
         func fractionsIn(_ text: String) -> String { String(text.filter { fractions.contains($0) }) }
         let read = fractionsIn(line.text)
-        return line.alternatives.contains { fractionsIn($0) != read }
+        // A reading that leaves the amount out altogether, as "cup water", offers no other amount
+        let others = line.alternatives.filter { !fractionsIn($0).isEmpty || !leadingAmount(of: $0).isEmpty }
+        if others.contains(where: { fractionsIn($0) != read }) { return true }
+        let amount = leadingAmount(of: line.text).replacingOccurrences(of: "/", with: "")
+        guard containsFraction(amount) else { return false }
+        return others.contains { alternative in
+            let other = leadingAmount(of: alternative).replacingOccurrences(of: "/", with: "")
+            return !other.isEmpty && other != amount
+        }
     }
 
     /// An amount the recognizer mangled, such as "3/¾" or "/¾ cup".
+    /// Also a fraction that lost its slash: "34 cup" for "3/4 cup".
     static func hasOddAmount(_ text: String) -> Bool {
         text.range(of: #"^\s*/|\d\s*/\s*[¼½¾⅓⅔⅛⅜⅝⅞]|[¼½¾⅓⅔⅛⅜⅝⅞]\s*/"#, options: .regularExpression) != nil
+            || text.range(of: #"(?:^|\s)(?:12|13|14|23|34|18|38|58|78)\s+(?i:cups?|tablespoons?|teaspoons?|tbsps?|tsps?)\b"#,
+                          options: .regularExpression) != nil
     }
 
     /// Also "I cup" read for "1 cup" and "/ cup" for "¾ cup".

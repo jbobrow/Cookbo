@@ -467,4 +467,24 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
             sourceURL: "", imageURL: nil, prepDuration: 0, cookDuration: 0, notes: "")
         XCTAssertEqual(PhotoRecipeAssembler.toCheck(in: read, lines: page), ["Put a tie Well. mined mix top we fine, fur mixture"])
     }
+
+    func testLiveTextsWordsDespiteAOneLetterAndAmountDifference() {
+        let merged = PhotoRecipeAssembler.lines(lines(["1¼ cup canola o1l", "¼ cup water"]),
+                                                inWordsOf: "¼ cup canola oil\n¼ cup water")
+        XCTAssertEqual(merged.map(\.text), ["¼ cup canola oil", "¼ cup water"])
+        XCTAssertEqual(merged.map(\.isUnsure), [true, false])
+    }
+
+    func testReadingsThatDisagreeOnTheAmountAreUnsure() {
+        XCTAssertTrue(PhotoRecipeAssembler.isUnsureOfFraction(RecognizedLine(text: "1¼ cup water", alternatives: ["¼ cup water"])))
+        XCTAssertFalse(PhotoRecipeAssembler.isUnsureOfFraction(RecognizedLine(text: "1¼ cup water", alternatives: ["cup water", "1¼cup water"])))
+        XCTAssertFalse(PhotoRecipeAssembler.isUnsureOfFraction(RecognizedLine(text: "2 eggs", alternatives: ["3 eggs"])))
+    }
+
+    func testAFractionThatLostItsSlashIsMarked() {
+        XCTAssertTrue(PhotoRecipeAssembler.hasOddAmount("34 cup onion, cut into crescents"))
+        XCTAssertTrue(PhotoRecipeAssembler.hasOddAmount("12 teaspoon salt"))
+        XCTAssertFalse(PhotoRecipeAssembler.hasOddAmount("12 eggs"))
+        XCTAssertFalse(PhotoRecipeAssembler.hasOddAmount("14 ounces (400 g) soba noodles"))
+    }
 }
