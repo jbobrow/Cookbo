@@ -124,13 +124,16 @@ struct ImportRecipeFromURLView: View {
                         dismiss()
                     }
                 }
-                #if os(macOS)
-                // A Mac sheet keeps its confirm button beside Cancel, not below the fold
+                // Save stays in reach at the top, however long the preview runs
                 ToolbarItem(placement: .confirmationAction) {
+                    #if os(macOS)
                     Button("Save Recipe", action: saveRecipe)
                         .disabled(parsedRecipe == nil)
+                    #else
+                    Button("Save", action: saveRecipe)
+                        .disabled(parsedRecipe == nil)
+                    #endif
                 }
-                #endif
             }
             .onAppear {
                 if !urlString.isEmpty && parsedRecipe == nil {

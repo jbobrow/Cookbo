@@ -405,4 +405,66 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
         XCTAssertEqual(result.recipe.directions.count, 3)
         XCTAssertTrue(result.toCheck.isEmpty)
     }
+
+    // MARK: - Live Text's words in the recognizer's lines
+
+    func testLinesTakeLiveTextsWordsButKeepTheirBreaks() {
+        let recognized = lines([
+            "11½ tablespoons lemon juice",
+            "1¼ cup canola oil",
+            "fine sea salt",
+            "Pulse until well combined. Put mixture",
+        ])
+        // Live Text joined the list into one line, and read the amounts and words better
+        let transcript = "1½ tablespoons lemon juice ¼ cup canola oil fine sea salt\nPulse until well combined. Put mixture"
+        let merged = PhotoRecipeAssembler.lines(recognized, inWordsOf: transcript)
+        XCTAssertEqual(merged.map(\.text), [
+            "1½ tablespoons lemon juice", "¼ cup canola oil", "fine sea salt", "Pulse until well combined. Put mixture",
+        ])
+        // Where the two read an amount differently, the line is marked
+        XCTAssertEqual(merged.map(\.isUnsure), [true, true, false, false])
+    }
+
+    func testAnAmountLiveTextReadsAtTheEdgeIsKept() {
+        let merged = PhotoRecipeAssembler.lines(lines(["/¾ cup onion, cut", "3 cloves garlic"]),
+                                                inWordsOf: "3/¾ cup onion, cut\n3 cloves garlic")
+        XCTAssertEqual(merged.map(\.text), ["3/¾ cup onion, cut", "3 cloves garlic"])
+        XCTAssertTrue(merged[0].isUnsure)
+    }
+
+    func testAWordBrokenAcrossLinesIsntRepeated() {
+        let merged = PhotoRecipeAssembler.lines(lines(["1 can no-", "salt added white beans"]),
+                                                inWordsOf: "1 can no-salt added white beans")
+        XCTAssertFalse(merged.map(\.text).joined(separator: " ").contains("no-salt no-salt"))
+        XCTAssertEqual(merged.count, 2)
+    }
+
+    func testLinesLiveTextDoesntShowAreKept() {
+        let merged = PhotoRecipeAssembler.lines(lines(["Toast", "2 slices bread"]), inWordsOf: "Something else entirely")
+        XCTAssertEqual(merged.map(\.text), ["Toast", "2 slices bread"])
+    }
+
+    func testALineReadUnclearlyIsMarked() {
+        var garbled = RecognizedLine(text: "Put a tie Well. mined mix top we fine, fur mixture")
+        garbled.isUnsure = true
+        let page = [
+            RecognizedLine(text: "Loaf"),
+            RecognizedLine(text: "1 cup flour"),
+            garbled,
+            RecognizedLine(text: "Bake for 30 minutes."),
+        ]
+        let draft = PhotoRecipeDraft(
+            title: "Loaf",
+            ingredientGroups: [.init(name: "", ingredients: ["1 cup flour"])],
+            steps: ["Put a tie Well. mined mix top we fine, fur mixture", "Bake for 30 minutes."]
+        )
+        XCTAssertEqual(assemble(page, draft).toCheck, ["Put a tie Well. mined mix top we fine, fur mixture"])
+
+        // The same for a recipe read the other way, from a page that names its ingredients in its steps
+        let read = RecipeTextImporter.ParsedRecipe(
+            title: "Loaf", ingredientGroups: [.init(name: "", ingredients: ["1 cup flour"])],
+            directions: ["Put a tie Well. mined mix top we fine, fur mixture", "Bake for 30 minutes."],
+            sourceURL: "", imageURL: nil, prepDuration: 0, cookDuration: 0, notes: "")
+        XCTAssertEqual(PhotoRecipeAssembler.toCheck(in: read, lines: page), ["Put a tie Well. mined mix top we fine, fur mixture"])
+    }
 }

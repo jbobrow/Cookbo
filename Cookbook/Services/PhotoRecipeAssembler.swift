@@ -7,6 +7,8 @@ nonisolated struct RecognizedLine: Equatable, Sendable {
     var alternatives: [String] = []
     /// The text's height as a share of the photo's, to tell the title apart.
     var height: Double = 0
+    /// Read unclearly even after a second look, so what it says may be wrong.
+    var isUnsure = false
 }
 
 /// What the on-device model wrote for one photographed page. Its wording is
@@ -149,7 +151,7 @@ enum PhotoRecipeAssembler {
     static func toCheck(in recipe: RecipeTextImporter.ParsedRecipe, lines: [RecognizedLine]) -> Set<String> {
         let page = Page(lines: lines)
         let items = recipe.ingredients + recipe.directions
-        return Set(items.filter { page.hasUnsureFraction(in: $0) || hasOddAmount($0) })
+        return Set(items.filter { page.hasUnsureFraction(in: $0) || page.hasUnreadLine(in: $0) || hasOddAmount($0) })
     }
 
     private static let smallWords: Set<String> = ["a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"]
@@ -204,6 +206,8 @@ enum PhotoRecipeAssembler {
         let lines: [RecognizedLine]
         var words: [Word] = []
         var unsureLines: Set<Int> = []
+        /// Lines the recognizer couldn't read clearly.
+        var unreadLines: Set<Int> = []
         private var taken: [Bool] = []
         /// What took each word.
         private var takenAs: [Kind?] = []
@@ -225,6 +229,7 @@ enum PhotoRecipeAssembler {
                     words.append(Word(text: piece, key: PhotoRecipeAssembler.key(piece), lines: [index]))
                 }
                 if isUnsureOfFraction(line) { unsureLines.insert(index) }
+                if line.isUnsure { unreadLines.insert(index) }
             }
             taken = Array(repeating: false, count: words.count)
             takenAs = Array(repeating: nil, count: words.count)
@@ -263,6 +268,12 @@ enum PhotoRecipeAssembler {
             guard containsFraction(text), !unsureLines.isEmpty,
                   let match = align(PhotoRecipeAssembler.keys(text), preferringFree: false) else { return false }
             return words[match.range].contains { !unsureLines.isDisjoint(with: $0.lines) }
+        }
+
+        /// Whether the text comes from a line the recognizer couldn't read clearly.
+        func hasUnreadLine(in text: String) -> Bool {
+            guard !unreadLines.isEmpty, let match = align(PhotoRecipeAssembler.keys(text), preferringFree: false) else { return false }
+            return words[match.range].contains { !unreadLines.isDisjoint(with: $0.lines) }
         }
 
         /// The page's own words for a part of the recipe the model wrote,
@@ -346,7 +357,8 @@ enum PhotoRecipeAssembler {
             var result = pieces.joined(separator: " ")
             if kind == .step { result = withoutStepNumber(result) }
             if kind != .note { result = fixingMisreadNumbers(result, isIngredient: kind == .ingredient) }
-            let unsure = containsFraction(result) && (start...end).contains { !unsureLines.isDisjoint(with: words[$0].lines) }
+            let unsure = (containsFraction(result) && (start...end).contains { !unsureLines.isDisjoint(with: words[$0].lines) })
+                || (start...end).contains { !unreadLines.isDisjoint(with: words[$0].lines) }
             return Found(text: result, toCheck: unsure || hasOddAmount(result), position: start,
                          lines: words[start].lines[0]...(words[end].lines.last ?? words[start].lines[0]))
         }
@@ -461,6 +473,86 @@ enum PhotoRecipeAssembler {
             }
             return (first..<best.column, matches, pairs)
         }
+    }
+
+    // MARK: - Two readings of a page
+
+    /// The recognizer's lines, one per printed line, in Live Text's words.
+    /// Live Text reads small type better, the way Photos does, but joins a
+    /// list's items into one line where they sit close; the recognizer keeps
+    /// every printed line apart. Where the two disagree about an amount, the
+    /// line is marked to check.
+    static func lines(_ recognized: [RecognizedLine], inWordsOf transcript: String) -> [RecognizedLine] {
+        let liveWords = transcript.split(whereSeparator: \.isWhitespace).map(String.init)
+        let liveKeys = liveWords.map { key($0) }
+        var cursor = 0
+        return recognized.map { line in
+            let words = line.text.split(whereSeparator: \.isWhitespace).map(String.init)
+            let wanted = words.map { key($0) }.filter { !$0.isEmpty }
+            guard !wanted.isEmpty else { return line }
+            // Near where the last line was found, as both read in much the same order
+            let window = max(0, cursor - 40)..<min(liveKeys.count, cursor + 4 * wanted.count + 80)
+            guard let span = bestSpan(of: wanted, in: liveKeys, within: window),
+                  span.matches * 10 >= wanted.count * 7,
+                  span.range.count * 2 >= wanted.count, span.range.count <= wanted.count * 2
+            else { return line }
+            // Words the two read differently at either end, as "3/¾" for "/¾", still belong to the line
+            guard span.range.lowerBound >= cursor else { return line }
+            let start = max(cursor, span.range.lowerBound - span.unmatchedBefore)
+            let end = min(window.upperBound, span.range.upperBound + span.unmatchedAfter)
+            cursor = end
+            var corrected = line
+            corrected.text = liveWords[start..<end].joined(separator: " ")
+            if leadingAmount(of: corrected.text) != leadingAmount(of: line.text) {
+                corrected.isUnsure = true
+                corrected.alternatives.append(line.text)
+            }
+            return corrected
+        }
+    }
+
+    /// "1½" in "1½ tablespoons lemon juice"; empty without one.
+    static func leadingAmount(of text: String) -> String {
+        guard let range = text.range(of: #"^\s*[\d¼½¾⅓⅔⅛⅜⅝⅞/.\-–\s]*[\d¼½¾⅓⅔⅛⅜⅝⅞]"#, options: .regularExpression) else { return "" }
+        return text[range].filter { !$0.isWhitespace }
+    }
+
+    /// The run of words best matching the wanted words, within a window.
+    /// `unmatchedBefore` and `unmatchedAfter` count the wanted words outside the match.
+    private static func bestSpan(of wanted: [String], in keys: [String], within window: Range<Int>)
+        -> (range: Range<Int>, matches: Int, unmatchedBefore: Int, unmatchedAfter: Int)? {
+        let columns = window.count, rows = wanted.count
+        guard rows > 0, columns > 0 else { return nil }
+        var score = Array(repeating: Array(repeating: 0, count: columns + 1), count: rows + 1)
+        var step = Array(repeating: Array(repeating: UInt8(0), count: columns + 1), count: rows + 1)
+        var best = (score: 0, row: 0, column: 0)
+        for row in 1...rows {
+            for column in 1...columns {
+                let isSame = same(keys[window.lowerBound + column - 1], wanted[row - 1])
+                let diagonal = score[row - 1][column - 1] + (isSame ? 3 : -2)
+                let up = score[row - 1][column] - 1
+                let left = score[row][column - 1] - 1
+                let value = max(0, diagonal, up, left)
+                score[row][column] = value
+                step[row][column] = value == 0 ? 0 : (value == diagonal ? 1 : (value == up ? 2 : 3))
+                if value > best.score { best = (value, row, column) }
+            }
+        }
+        guard best.score > 0 else { return nil }
+        var row = best.row, column = best.column, matches = 0, first = column - 1, firstRow = row - 1
+        while row > 0, column > 0, score[row][column] > 0 {
+            switch step[row][column] {
+            case 1:
+                if same(keys[window.lowerBound + column - 1], wanted[row - 1]) { matches += 1 }
+                first = column - 1
+                firstRow = row - 1
+                row -= 1; column -= 1
+            case 2: row -= 1
+            case 3: first = column - 1; column -= 1
+            default: row = 0
+            }
+        }
+        return ((window.lowerBound + first)..<(window.lowerBound + best.column), matches, firstRow, rows - best.row)
     }
 
     // MARK: - Text

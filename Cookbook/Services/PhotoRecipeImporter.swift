@@ -1,7 +1,11 @@
 import Foundation
 import CoreGraphics
+import CoreImage
 import ImageIO
 import Vision
+#if canImport(VisionKit)
+import VisionKit
+#endif
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -58,7 +62,8 @@ enum PhotoRecipeImporter {
         var pages: [[RecognizedLine]] = []
         for (index, photo) in photos.enumerated() {
             reading(index)
-            pages.append(try await Task.detached(priority: .userInitiated) { try recognizeText(in: photo) }.value)
+            let recognized = try await Task.detached(priority: .userInitiated) { try recognizeText(in: photo) }.value
+            pages.append(await liveTextLines(in: photo, recognized: recognized) ?? recognized)
         }
         let allLines = pages.flatMap { $0 }
         guard !allLines.isEmpty else { throw ImportError.noText }
@@ -115,29 +120,121 @@ enum PhotoRecipeImporter {
 
     // MARK: - Text recognition
 
+    /// The recognizer's lines in the words Live Text reads, as Photos does:
+    /// it reads small type better. Nil where Live Text can't read the photo.
+    static func liveTextLines(in data: Data, recognized: [RecognizedLine]) async -> [RecognizedLine]? {
+        #if canImport(VisionKit)
+        guard ImageAnalyzer.isSupported,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = upright(source, maxPixelSize: fullSize)
+        else { return nil }
+        do {
+            let analysis = try await ImageAnalyzer().analyze(image, orientation: .up, configuration: .init([.text]))
+            let texts = analysis.transcript.split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            guard !texts.isEmpty else { return nil }
+            #if DEBUG
+            print("Add from Photo: Live Text read:\n" + texts.map { "  > \($0)" }.joined(separator: "\n"))
+            #endif
+            return PhotoRecipeAssembler.lines(recognized, inWordsOf: texts.joined(separator: "\n"))
+        } catch {
+            #if DEBUG
+            print("Add from Photo: Live Text couldn't read the photo: \(error)")
+            #endif
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
     /// The lines on a photo in reading order, with the recognizer's other
-    /// readings of each. The photo is turned upright and scaled down first.
+    /// readings of each. The photo is turned upright and read at full size,
+    /// as Live Text in Photos reads it: scaled down, small type comes out garbled.
     nonisolated static func recognizeText(in data: Data) throws -> [RecognizedLine] {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                  kCGImageSourceCreateThumbnailFromImageAlways: true,
-                  kCGImageSourceCreateThumbnailWithTransform: true,
-                  kCGImageSourceThumbnailMaxPixelSize: 3000,
-              ] as CFDictionary)
+              let image = upright(source, maxPixelSize: fullSize)
         else { throw ImportError.unreadable }
 
+        let observations = try read(image)
+        let clearLines = observations.compactMap { $0.topCandidates(1).first }.filter { $0.confidence >= 1 }.map(\.string)
+        var lines: [RecognizedLine] = []
+        for observation in observations {
+            let candidates = observation.topCandidates(3)
+            guard let best = candidates.first, !best.string.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            let height = Double(observation.boundingBox.height)
+            let line = RecognizedLine(text: best.string, alternatives: candidates.dropFirst().map(\.string), height: height)
+            guard best.confidence < 1 else {
+                lines.append(line)
+                continue
+            }
+            // A line the recognizer wasn't sure of: read that part of the photo again, enlarged
+            let reread = (try? read(observation.boundingBox, of: image)) ?? []
+            let clear = reread.filter { $0.confidence >= 1 }.map(\.string)
+            let new = clear.filter { text in !clearLines.contains { repeats(text, $0) } }
+            if !new.isEmpty {
+                lines += new.map { RecognizedLine(text: $0, height: height) }
+            } else if !reread.isEmpty, clear.count == reread.count {
+                // Read clearly, and all of it read already: the line was noise over
+                // text read elsewhere, such as a large first letter
+                continue
+            } else {
+                var unsure = line
+                unsure.isUnsure = true
+                lines.append(unsure)
+            }
+            #if DEBUG
+            print("Add from Photo: unsure line \"\(best.string)\" read again as \(reread.map { "\"\($0.string)\" (\($0.confidence))" })")
+            #endif
+        }
+        return lines
+    }
+
+    /// The longest side a photo is read at: the full size of a 48-megapixel photo.
+    private nonisolated static let fullSize = 8192
+
+    /// The photo turned upright, at most this many pixels a side.
+    private nonisolated static func upright(_ source: CGImageSource, maxPixelSize: Int) -> CGImage? {
+        CGImageSourceCreateThumbnailAtIndex(source, 0, [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+        ] as CFDictionary)
+    }
+
+    private nonisolated static func read(_ image: CGImage) throws -> [VNRecognizedTextObservation] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
         request.automaticallyDetectsLanguage = true
         try VNImageRequestHandler(cgImage: image).perform([request])
+        return request.results ?? []
+    }
 
-        return (request.results ?? []).compactMap { observation in
-            let candidates = observation.topCandidates(3).map(\.string)
-            guard let text = candidates.first, !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-            return RecognizedLine(text: text, alternatives: Array(candidates.dropFirst()),
-                                  height: Double(observation.boundingBox.height))
+    /// The text in one area of the photo, given as the recognizer's box,
+    /// read again enlarged.
+    private nonisolated static func read(_ box: CGRect, of image: CGImage) throws -> [VNRecognizedText] {
+        let width = CGFloat(image.width), height = CGFloat(image.height)
+        let margin = box.height * height * 0.3
+        let area = CGRect(x: box.minX * width - margin, y: (1 - box.maxY) * height - margin,
+                          width: box.width * width + 2 * margin, height: box.height * height + 2 * margin)
+            .intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        guard let crop = image.cropping(to: area) else { return [] }
+        let scale = min(3, max(1, 64 / (box.height * height)))
+        let enlarged = CIImage(cgImage: crop).transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        guard let big = CIContext().createCGImage(enlarged, from: enlarged.extent) else { return [] }
+        return try read(big).compactMap { $0.topCandidates(1).first }
+    }
+
+    /// Whether most of a line's words are in another line read already.
+    private nonisolated static func repeats(_ text: String, _ other: String) -> Bool {
+        func words(_ text: String) -> [String] {
+            text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
         }
+        let these = words(text), those = Set(words(other))
+        guard !these.isEmpty else { return true }
+        return these.filter(those.contains).count * 10 >= these.count * 7
     }
 }
 
