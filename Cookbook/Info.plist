@@ -44,6 +44,8 @@
 	</array>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Cookbo uses alarms so a cooking timer rings even when your phone is locked or on silent.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Cookbo uses the camera to read recipes from cookbook pages you photograph.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSUbiquitousContainers</key>

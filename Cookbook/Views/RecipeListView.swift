@@ -27,6 +27,7 @@ struct RecipeListView: View {
     @State private var showingURLImport = false
     @State private var showingFilePicker = false
     @State private var showingPhotoPicker = false
+    @State private var showingPageScanner = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
     @State private var clipboardMayHoldRecipe = false
     @State private var showingSettings = false
@@ -920,7 +921,8 @@ struct RecipeListView: View {
             }
     }
 
-    /// Add from Photo picks up to four photos of cookbook pages, in order.
+    /// Add from Camera (Add from Photo on a Mac) picks up to four photos of
+    /// cookbook pages, in order, or on iPhone and iPad scans them.
     private var photoPicker: some View {
         Color.clear
             .photosPicker(isPresented: $showingPhotoPicker, selection: $pickedPhotos,
@@ -930,6 +932,12 @@ struct RecipeListView: View {
             .onChange(of: store.pendingImportPhotos?.count) { _, count in
                 if count != nil { showingURLImport = true }
             }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $showingPageScanner) {
+                PageScannerView { pages in store.pendingImportPhotos = pages }
+                    .ignoresSafeArea()
+            }
+            #endif
     }
 
     @ViewBuilder
@@ -956,9 +964,24 @@ struct RecipeListView: View {
         }
         // Only where Apple's on-device model can sort what the photo shows
         if PhotoRecipeImporter.isAvailable {
-            Button(action: { showingPhotoPicker = true }) {
-                Label("Add from Photo", systemImage: "camera")
+            #if os(iOS)
+            Menu {
+                if PageScannerView.isSupported {
+                    Button(action: { showingPageScanner = true }) {
+                        Label("Take Photos", systemImage: "camera")
+                    }
+                }
+                Button(action: { showingPhotoPicker = true }) {
+                    Label("Choose Photos", systemImage: "photo.on.rectangle")
+                }
+            } label: {
+                Label("Add from Camera", systemImage: "camera")
             }
+            #else
+            Button(action: { showingPhotoPicker = true }) {
+                Label("Add from Photo", systemImage: "photo.on.rectangle")
+            }
+            #endif
         }
     }
 
