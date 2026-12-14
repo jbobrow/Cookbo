@@ -75,15 +75,23 @@ enum PhotoRecipeImporter {
 
         // A page that names its ingredients inside its steps reads well as it is
         if var woven = RecipeTextImporter.wovenRecipe(fromText: allLines.map(\.text).joined(separator: "\n")) {
+            // Marks are judged on the page's text, before a misread number is fixed
+            let marked = PhotoRecipeAssembler.toCheck(in: woven, lines: allLines)
+            var toCheck = Set<String>()
+            func fixed(_ text: String, isIngredient: Bool) -> String {
+                let result = PhotoRecipeAssembler.fixingMisreadNumbers(text, isIngredient: isIngredient)
+                if marked.contains(text) { toCheck.insert(result) }
+                return result
+            }
             for index in woven.ingredientGroups.indices {
                 woven.ingredientGroups[index].ingredients = woven.ingredientGroups[index].ingredients
-                    .map { PhotoRecipeAssembler.fixingMisreadNumbers($0, isIngredient: true) }
+                    .map { fixed($0, isIngredient: true) }
             }
-            woven.directions = woven.directions.map { PhotoRecipeAssembler.fixingMisreadNumbers($0, isIngredient: false) }
+            woven.directions = woven.directions.map { fixed($0, isIngredient: false) }
             #if DEBUG
             print("Add from Photo: read as a page that names its ingredients in its steps: \(woven.ingredients.count) ingredients")
             #endif
-            return PhotoRecipe(recipe: woven, toCheck: PhotoRecipeAssembler.toCheck(in: woven, lines: allLines))
+            return PhotoRecipe(recipe: woven, toCheck: toCheck)
         }
         #if DEBUG
         print("Add from Photo: not a page that names its ingredients in its steps; asking the on-device model")

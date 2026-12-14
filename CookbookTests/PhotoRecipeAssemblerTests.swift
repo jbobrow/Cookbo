@@ -413,16 +413,18 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
             "11½ tablespoons lemon juice",
             "1¼ cup canola oil",
             "fine sea salt",
+            "¼ cup water",
             "Pulse until well combined. Put mixture",
         ])
         // Live Text joined the list into one line, and read the amounts and words better
-        let transcript = "1½ tablespoons lemon juice ¼ cup canola oil fine sea salt\nPulse until well combined. Put mixture"
+        let transcript = "1½ tablespoons lemon juice ¼ cup canola oil fine sea salt 1¼ cup water\nPulse until well combined. Put mixture"
         let merged = PhotoRecipeAssembler.lines(recognized, inWordsOf: transcript)
         XCTAssertEqual(merged.map(\.text), [
-            "1½ tablespoons lemon juice", "¼ cup canola oil", "fine sea salt", "Pulse until well combined. Put mixture",
+            "1½ tablespoons lemon juice", "¼ cup canola oil", "fine sea salt", "1¼ cup water", "Pulse until well combined. Put mixture",
         ])
-        // Where the two read an amount differently, the line is marked
-        XCTAssertEqual(merged.map(\.isUnsure), [true, true, false, false])
+        // Where the recognizer only added a "1", Live Text is trusted; where Live
+        // Text has a "1" the recognizer didn't read, the line is marked
+        XCTAssertEqual(merged.map(\.isUnsure), [false, false, false, true, false])
     }
 
     func testAnAmountLiveTextReadsAtTheEdgeIsKept() {
@@ -472,13 +474,15 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
         let merged = PhotoRecipeAssembler.lines(lines(["1¼ cup canola o1l", "¼ cup water"]),
                                                 inWordsOf: "¼ cup canola oil\n¼ cup water")
         XCTAssertEqual(merged.map(\.text), ["¼ cup canola oil", "¼ cup water"])
-        XCTAssertEqual(merged.map(\.isUnsure), [true, false])
+        XCTAssertEqual(merged.map(\.isUnsure), [false, false])
     }
 
     func testReadingsThatDisagreeOnTheAmountAreUnsure() {
         XCTAssertTrue(PhotoRecipeAssembler.isUnsureOfFraction(RecognizedLine(text: "1¼ cup water", alternatives: ["¼ cup water"])))
         XCTAssertFalse(PhotoRecipeAssembler.isUnsureOfFraction(RecognizedLine(text: "1¼ cup water", alternatives: ["cup water", "1¼cup water"])))
         XCTAssertFalse(PhotoRecipeAssembler.isUnsureOfFraction(RecognizedLine(text: "2 eggs", alternatives: ["3 eggs"])))
+        // A reading that only adds the doubled "1" isn't a doubt
+        XCTAssertFalse(PhotoRecipeAssembler.isUnsureOfFraction(RecognizedLine(text: "¼ cup yeast", alternatives: ["1¼ cup yeast"])))
     }
 
     func testAFractionThatLostItsSlashIsMarked() {
@@ -486,5 +490,18 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
         XCTAssertTrue(PhotoRecipeAssembler.hasOddAmount("12 teaspoon salt"))
         XCTAssertFalse(PhotoRecipeAssembler.hasOddAmount("12 eggs"))
         XCTAssertFalse(PhotoRecipeAssembler.hasOddAmount("14 ounces (400 g) soba noodles"))
+    }
+
+    func testAFractionThatLostItsSlashIsRestoredAndMarked() {
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("34 cup onion", isIngredient: true), "¾ cup onion")
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("12 teaspoon salt", isIngredient: true), "½ teaspoon salt")
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("12 cups water", isIngredient: true), "12 cups water")
+        XCTAssertEqual(PhotoRecipeAssembler.fixingMisreadNumbers("12 tbsp butter", isIngredient: true), "12 tbsp butter")
+
+        let page = lines(["Loaf", "34 cup onion", "Bake."])
+        let draft = PhotoRecipeDraft(title: "Loaf", ingredientGroups: [.init(name: "", ingredients: ["34 cup onion"])], steps: ["Bake."])
+        let result = assemble(page, draft)
+        XCTAssertEqual(result.recipe.ingredients, ["¾ cup onion"])
+        XCTAssertEqual(result.toCheck, ["¾ cup onion"])
     }
 }

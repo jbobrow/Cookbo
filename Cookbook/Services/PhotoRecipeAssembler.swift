@@ -356,10 +356,11 @@ enum PhotoRecipeAssembler {
             }
             var result = pieces.joined(separator: " ")
             if kind == .step { result = withoutStepNumber(result) }
+            let odd = hasOddAmount(result)
             if kind != .note { result = fixingMisreadNumbers(result, isIngredient: kind == .ingredient) }
             let unsure = (containsFraction(result) && (start...end).contains { !unsureLines.isDisjoint(with: words[$0].lines) })
                 || (start...end).contains { !unreadLines.isDisjoint(with: words[$0].lines) }
-            return Found(text: result, toCheck: unsure || hasOddAmount(result), position: start,
+            return Found(text: result, toCheck: unsure || odd || hasOddAmount(result), position: start,
                          lines: words[start].lines[0]...(words[end].lines.last ?? words[start].lines[0]))
         }
 
@@ -421,7 +422,8 @@ enum PhotoRecipeAssembler {
                     while above >= 0, isFree(above), startsWithAmount(lines[above].text) { above -= 1 }
                     if isFree(above), isGroupHeading(lines[above].text) { group = lines[above].text }
                 }
-                found.append((firstWord[index], group, fixingMisreadNumbers(ingredient, isIngredient: true), !listed))
+                found.append((firstWord[index], group, fixingMisreadNumbers(ingredient, isIngredient: true),
+                              !listed || hasOddAmount(ingredient)))
                 index = next
             }
             return found
@@ -503,7 +505,7 @@ enum PhotoRecipeAssembler {
             cursor = end
             var corrected = line
             corrected.text = liveWords[start..<end].joined(separator: " ")
-            if leadingAmount(of: corrected.text) != leadingAmount(of: line.text) {
+            if amountsDisagree(corrected.text, line.text) {
                 corrected.isUnsure = true
                 corrected.alternatives.append(line.text)
             }
@@ -623,8 +625,19 @@ enum PhotoRecipeAssembler {
         }
         text = text.replacingOccurrences(of: #"(?<![\p{L}\d])[Il](?=\s+"# + unitAfterOne + ")", with: "1", options: .regularExpression)
         text = text.replacingOccurrences(of: #"(\d[½¼¾⅓⅔]?(?:\s*[-–]\s*\d+[½¼¾⅓⅔]?)?)\s*1b(?=\b|/)"#, with: "$1 lb", options: .regularExpression)
+        // A fraction that lost its slash before a cup or spoon written out in
+        // the singular: "34 cup" is ¾ cup, as 34 would be "34 cups"
+        for (digits, fraction) in lostSlashFractions {
+            text = text.replacingOccurrences(of: #"(?<![\d/.,])"# + digits + #"(?=\s+(?i:cup|teaspoon|tablespoon)\b(?!s))"#,
+                                             with: fraction, options: .regularExpression)
+        }
         return text
     }
+
+    private static let lostSlashFractions = [
+        ("12", "½"), ("13", "⅓"), ("14", "¼"), ("23", "⅔"), ("34", "¾"),
+        ("18", "⅛"), ("38", "⅜"), ("58", "⅝"), ("78", "⅞"),
+    ]
 
     /// A word as it's compared: lower case, letters, digits and fractions only.
     static func key(_ word: String) -> String {
@@ -658,10 +671,19 @@ enum PhotoRecipeAssembler {
         if others.contains(where: { fractionsIn($0) != read }) { return true }
         let amount = leadingAmount(of: line.text).replacingOccurrences(of: "/", with: "")
         guard containsFraction(amount) else { return false }
-        return others.contains { alternative in
-            let other = leadingAmount(of: alternative).replacingOccurrences(of: "/", with: "")
-            return !other.isEmpty && other != amount
-        }
+        return others.contains { amountsDisagree(line.text, $0) }
+    }
+
+    /// Whether another reading of a line gives it a different amount. One
+    /// that only adds a "1" before it is the recognizer's known slip, reading
+    /// a fraction's small top 1 as a digit ("11½" for "1½", "1¼" for "¼"),
+    /// and doesn't count; one that takes a "1" away does, as the reading kept
+    /// may be the one with the slip.
+    static func amountsDisagree(_ kept: String, _ other: String) -> Bool {
+        let keptAmount = leadingAmount(of: kept).replacingOccurrences(of: "/", with: "")
+        let otherAmount = leadingAmount(of: other).replacingOccurrences(of: "/", with: "")
+        guard !otherAmount.isEmpty, otherAmount != keptAmount else { return false }
+        return otherAmount != "1" + keptAmount
     }
 
     /// An amount the recognizer mangled, such as "3/¾" or "/¾ cup".
