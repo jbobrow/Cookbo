@@ -156,7 +156,7 @@ enum PhotoRecipeAssembler {
 
     private static let smallWords: Set<String> = ["a", "an", "and", "as", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to", "with"]
 
-    /// "* Veggie Paté" → "Veggie Paté"; "HARISSA-ROASTED CARROT AND WHITE
+    /// "* Lentil Walnut Loaf" → "Lentil Walnut Loaf"; "HARISSA-ROASTED CARROT AND WHITE
     /// BEAN DIP" → "Harissa-Roasted Carrot and White Bean Dip".
     static func cleanTitle(_ title: String) -> String {
         var title = String(title.drop { !$0.isLetter && !$0.isNumber })

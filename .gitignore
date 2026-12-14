@@ -8,3 +8,6 @@ AppStore/
 
 # Per-user Xcode state (scheme order, breakpoints)
 xcuserdata/
+
+# Text of published cookbook pages, kept locally for testing, never committed
+CookbookTests/Fixtures/Private/

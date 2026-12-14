@@ -198,7 +198,7 @@ final class PhotoRecipeAssemblerTests: XCTestCase {
     }
 
     func testTitles() {
-        XCTAssertEqual(PhotoRecipeAssembler.cleanTitle("* Veggie Paté"), "Veggie Paté")
+        XCTAssertEqual(PhotoRecipeAssembler.cleanTitle("* Lentil Walnut Loaf"), "Lentil Walnut Loaf")
         XCTAssertEqual(PhotoRecipeAssembler.cleanTitle("HARISSA-ROASTED CARROT AND WHITE BEAN DIP"),
                        "Harissa-Roasted Carrot and White Bean Dip")
         XCTAssertEqual(PhotoRecipeAssembler.cleanTitle("FRIED TOFU / WITH DASHI"), "Fried Tofu with Dashi")
