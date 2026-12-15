@@ -236,14 +236,14 @@ Add these keys if needed:
 3. Recipe is added to your current cookbook
 
 **Import Recipe:** the + menu has two items, **New Recipe** and **Import Recipe**. Import Recipe's sheet
-leads with the share sheet, the quickest way in, until a recipe has come in that way, and how to bring Cookbo
-into its first four apps; then **Paste**
-(shown when something copied hasn't been pasted yet; on the Mac, only when it reads as a recipe or a link), a link field, and tiles for **Camera**, **Photos**, **File** and
-**AI Assistant**.
+is a grid of boxes, one for each way in: **Link or Text** (marked when something new is copied; its page
+has Apple's Paste button, which iOS doesn't ask to allow, and a field), **Camera**, **Photos**, **File**
+and **AI Assistant**. Over them, until a recipe has come in through the share sheet, a card shows the
+share sheet, the quickest way in, and how to bring Cookbo into its first four apps.
 
 **Import Recipe Text:**
 1. Ask an AI assistant for a recipe as you normally would; no special prompt is needed
-2. Share its reply to Cookbo, copy it and tap **Paste** in **+ › Import Recipe**, or tap a `cookbo.app/add` link it writes
+2. Share its reply to Cookbo, copy it and paste it in **+ › Import Recipe › Link or Text**, or tap a `cookbo.app/add` link it writes
 3. Check the preview and save
 
 **Photos of cookbook pages** (devices with Apple Intelligence):
