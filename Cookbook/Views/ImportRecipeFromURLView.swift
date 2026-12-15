@@ -1,6 +1,7 @@
 import SwiftUI
 import ImageIO
 import PhotosUI
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #else
@@ -216,7 +217,7 @@ struct ImportRecipeFromURLView: View {
     private var urlInputSection: some View {
         Section {
             #if os(macOS)
-            TextField("Recipe Link", text: $urlString, prompt: Text("https://example.com/recipe"))
+            TextField("Recipe Link", text: $urlString, prompt: Text(verbatim: "https://example.com/recipe"))
                 .labelsHidden()
                 .onSubmit(fetchFromLink)
             #else
@@ -332,16 +333,25 @@ struct ImportRecipeFromURLView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
             .padding(12)
-            .background(Self.tileBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(Self.tileBackground, in: RoundedRectangle(cornerRadius: Self.tileRadius, style: .continuous))
             .overlay {
                 if highlighted {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    RoundedRectangle(cornerRadius: Self.tileRadius, style: .continuous)
                         .strokeBorder(Color.accentColor, lineWidth: 2)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Self.tileRadius, style: .continuous))
         }
         .buttonStyle(.plain)
+    }
+
+    /// As round as the form's own sections, which clip the outer tiles'
+    /// corners: iOS 26 rounds them more.
+    private static var tileRadius: CGFloat {
+        #if os(iOS)
+        if #available(iOS 26, *) { return 26 }
+        #endif
+        return 12
     }
 
     /// The same color as the form's rows around the tiles.
@@ -421,8 +431,8 @@ struct ImportRecipeFromURLView: View {
 
     private func errorSection(_ error: String) -> some View {
         Section {
-            Label(error, systemImage: "exclamationmark.triangle")
-                .foregroundColor(.red)
+            Label(error, systemImage: "exclamationmark.circle")
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -557,7 +567,11 @@ struct ImportRecipeFromURLView: View {
     /// inside, or the recipe itself.
     private func paste(_ text: String) {
         canPaste = Clipboard.holdsRecipe()
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A link typed without its https://
+        if !trimmed.contains(where: \.isWhitespace), !trimmed.contains("://"), trimmed.contains(".") {
+            trimmed = "https://" + trimmed
+        }
         if Clipboard.isLink(trimmed), let url = URL(string: trimmed) {
             switch ImportLink.parse(url) {
             case .text(let recipe):
@@ -866,30 +880,41 @@ private struct LinkOrTextView: View {
     /// The text, and whether it came from the clipboard.
     let onImport: (String, Bool) -> Void
     @State private var text = ""
+    /// Whether there's something copied to paste; the button shows only then.
+    @State private var canPaste = Clipboard.holdsRecipe()
 
     private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
         Form {
-            Section {
-                PasteButton(payloadType: String.self) { strings in
-                    guard let pasted = strings.first else { return }
-                    Task { @MainActor in onImport(pasted, true) }
+            if canPaste {
+                Section {
+                    #if os(iOS)
+                    WidePasteButton { onImport($0, true) }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                    #else
+                    Button {
+                        if let pasted = Clipboard.text { onImport(pasted, true) }
+                    } label: {
+                        Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .controlSize(.large)
+                    #endif
+                } header: {
+                    #if os(iOS)
+                    // iOS words the button itself, as only "Paste"
+                    header("From Your Clipboard")
+                    #endif
                 }
-                .labelStyle(.titleAndIcon)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-            } footer: {
-                Text("Brings in what you copied: a recipe page's link, or the recipe's text from a page, a note or an AI assistant.")
-                    .frame(maxWidth: .infinity)
-                    .multilineTextAlignment(.center)
             }
 
             Section {
                 TextField("Link or Text", text: $text,
-                          prompt: Text("A recipe page's link, or the recipe itself").foregroundStyle(Color.secondary),
+                          // Verbatim, or the address would be drawn as a link
+                          prompt: Text(verbatim: "A link, like example.com/recipe, or the recipe's text")
+                              .foregroundStyle(Color.secondary),
                           axis: .vertical)
                     .lineLimit(3...12)
                     #if os(iOS)
@@ -898,11 +923,12 @@ private struct LinkOrTextView: View {
                     #endif
                     .labelsHidden()
             } header: {
-                Text("Or Type It")
-                    .font(.headline)
-                    .foregroundStyle(Color.primary)
-                    .textCase(nil)
+                header("Enter a Link or Recipe")
             }
+        }
+        .onAppear { canPaste = Clipboard.holdsRecipe() }
+        .onReceive(NotificationCenter.default.publisher(for: Clipboard.appBecameActive)) { _ in
+            canPaste = Clipboard.holdsRecipe()
         }
         #if os(macOS)
         .formStyle(.grouped)
@@ -921,4 +947,73 @@ private struct LinkOrTextView: View {
             }
         }
     }
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(Color.primary)
+            .textCase(nil)
+    }
 }
+
+#if os(iOS)
+/// The system's paste control, as wide as its row, which SwiftUI's
+/// PasteButton won't stretch to. iOS doesn't ask to allow a paste made
+/// with it, and in return words it itself.
+private struct WidePasteButton: UIViewRepresentable {
+    let onPaste: @MainActor (String) -> Void
+
+    func makeCoordinator() -> Receiver { Receiver(onPaste: onPaste) }
+
+    func makeUIView(context: Context) -> UIPasteControl {
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconAndLabel
+        configuration.cornerStyle = .capsule
+        configuration.baseBackgroundColor = .tintColor
+        configuration.baseForegroundColor = .white
+        let control = UIPasteControl(configuration: configuration)
+        control.target = context.coordinator
+        return control
+    }
+
+    func updateUIView(_ control: UIPasteControl, context: Context) {
+        context.coordinator.onPaste = onPaste
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? uiView.intrinsicContentSize.width, height: 50)
+    }
+
+    /// Takes what's pasted: text, or a link copied with no text beside it.
+    final class Receiver: UIResponder {
+        var onPaste: @MainActor (String) -> Void
+
+        init(onPaste: @escaping @MainActor (String) -> Void) {
+            self.onPaste = onPaste
+            super.init()
+            pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
+                UTType.utf8PlainText.identifier, UTType.plainText.identifier, UTType.url.identifier,
+            ])
+        }
+
+        override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
+            itemProviders.contains { $0.canLoadObject(ofClass: String.self) || $0.canLoadObject(ofClass: URL.self) }
+        }
+
+        override func paste(itemProviders: [NSItemProvider]) {
+            let onPaste = onPaste
+            if let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: String.self) }) {
+                _ = provider.loadObject(ofClass: String.self) { text, _ in
+                    guard let text else { return }
+                    Task { @MainActor in onPaste(text) }
+                }
+            } else if let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: URL.self) }) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in onPaste(url.absoluteString) }
+                }
+            }
+        }
+    }
+}
+#endif

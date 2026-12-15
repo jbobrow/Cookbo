@@ -87,6 +87,14 @@ struct RecipeParserCore {
     // MARK: - Main Entry Point
 
     static func parseRecipe(html: String, sourceURL: String) -> ParsedRecipe? {
+        guard var recipe = readRecipe(html: html, sourceURL: sourceURL) else { return nil }
+        for index in recipe.ingredientGroups.indices {
+            recipe.ingredientGroups[index].ingredients = recipe.ingredientGroups[index].ingredients.map(tidyingDecimals)
+        }
+        return recipe
+    }
+
+    private static func readRecipe(html: String, sourceURL: String) -> ParsedRecipe? {
         // Try Instagram-specific parsing for Instagram URLs
         if isInstagramURL(sourceURL), let recipe = parseInstagramPage(html: html, sourceURL: sourceURL) {
             return recipe
@@ -113,6 +121,74 @@ struct RecipeParserCore {
         return nil
     }
 
+    // MARK: - Decimal amounts
+
+    /// An ingredient with its decimals as a cook would write them. Sites that
+    /// work amounts out publish "0.33333334326744 cup butter" for ⅓ cup.
+    ///
+    /// The amount a line starts with, and any long decimal after it, becomes a
+    /// fraction: "1.75 cups" → "1¾ cups". Metric amounts and percentages stay
+    /// decimal, as they're written. A long decimal that isn't a common fraction
+    /// is cut to three significant digits. worker/src/parse.js does the same.
+    static func tidyingDecimals(_ line: String) -> String {
+        let text = line as NSString
+        var result = ""
+        var end = 0
+        for match in decimalAmount.matches(in: line, range: NSRange(location: 0, length: text.length)) {
+            let number = text.substring(with: match.range)
+            let decimals = number.count - ((number.firstIndex(of: ".").map { number.distance(from: number.startIndex, to: $0) } ?? 0) + 1)
+            let before = text.substring(to: match.range.location)
+            let after = text.substring(from: NSMaxRange(match.range))
+            let isMetric = after.range(of: metricUnit, options: [.regularExpression, .caseInsensitive]) != nil
+            let leads = before.range(of: #"^(?:[\d\s.½¼¾⅓⅔⅛⅜⅝⅞⅙⅚–-]|to\b)*$"#, options: .regularExpression) != nil
+
+            var tidy = number
+            if let value = Double(number) {
+                if !isMetric, leads || decimals >= 3, let fraction = fractionLabel(value) {
+                    tidy = fraction
+                } else if decimals > 3 || (decimals == 3 && !isMetric) {
+                    // Three decimals before a metric unit may be a thousand: "1.500 g"
+                    tidy = threeDigits(value)
+                }
+            }
+            result += text.substring(with: NSRange(location: end, length: match.range.location - end)) + tidy
+            end = NSMaxRange(match.range)
+        }
+        return result + text.substring(from: end)
+    }
+
+    private static let decimalAmount = try! NSRegularExpression(pattern: #"(?<![\d.,/\p{L}])\d*\.\d+(?![\d/]|[.,]\d)"#)
+
+    /// A metric unit or % straight after a number, or after the range it starts.
+    private static let metricUnit = #"^(?:\s*(?:-|–|to)\s*[\d.]+)?[\s-]*(?:(?:kg|gr?|gm|mg|ml|cl|dl|l|cm|mm|(?:kilo|milli|centi|deci)?(?:gram|liter|litre|meter|metre)s?|kilos?)\b|[%°])"#
+
+    /// 1.75 → "1¾", 2.0 → "2", or nil when it isn't close to a common fraction.
+    private static func fractionLabel(_ value: Double) -> String? {
+        let fractions: [(Double, String)] = [
+            (0, ""), (1.0 / 8, "⅛"), (1.0 / 6, "⅙"), (1.0 / 4, "¼"), (1.0 / 3, "⅓"), (3.0 / 8, "⅜"), (1.0 / 2, "½"),
+            (5.0 / 8, "⅝"), (2.0 / 3, "⅔"), (3.0 / 4, "¾"), (5.0 / 6, "⅚"), (7.0 / 8, "⅞"), (1, ""),
+        ]
+        let whole = value.rounded(.down)
+        // As close as two decimals bring it: 0.33, 0.67, 0.13
+        guard let (amount, glyph) = fractions.first(where: { abs(value - whole - $0.0) < 0.0068 }) else { return nil }
+        let count = Int(whole) + (amount == 1 ? 1 : 0)
+        if count == 0 { return glyph.isEmpty ? nil : glyph }
+        return "\(count)\(glyph)"
+    }
+
+    /// Three significant digits, never rounding away whole ones: 0.41666 →
+    /// "0.417", 12.3456 → "12.3", 1234.5678 → "1235".
+    private static func threeDigits(_ value: Double) -> String {
+        guard value > 0 else { return "0" }
+        let places = max(0, 2 - Int(log10(value).rounded(.down)))
+        var text = String(format: "%.\(places)f", value)
+        while text.contains("."), let last = text.last, last == "0" || last == "." {
+            text.removeLast()
+            if last == "." { break }
+        }
+        return text
+    }
+
     /// The status code when a response is an error page rather than the page
     /// asked for. A 404's <title> would otherwise import as a recipe called
     /// "Not Found".
@@ -122,9 +198,19 @@ struct RecipeParserCore {
         return status
     }
 
-    /// "not found (404)", to finish "The page couldn't be loaded: …"
-    static func describeStatus(_ status: Int) -> String {
-        "\(HTTPURLResponse.localizedString(forStatusCode: status)) (\(status))"
+    /// What to say when a link or text gives no recipe, whatever the reason:
+    /// a mistyped address, an error page, or a page about something else.
+    static let noRecipeMessage = "No recipe found."
+
+    /// What to say when a page couldn't be fetched. Only being offline is
+    /// told apart, since then the link may be fine.
+    static func fetchMessage(for error: Error) -> String {
+        switch (error as? URLError)?.code {
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed:
+            "You're offline. Try again when you're connected."
+        default:
+            noRecipeMessage
+        }
     }
 
     // MARK: - Instagram Detection & Parsing

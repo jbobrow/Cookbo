@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseRecipe, minutes, stripHTML, splitNumberedSteps, isOtherMethod } from '../src/parse.js';
+import { parseRecipe, tidyDecimals, minutes, stripHTML, splitNumberedSteps, isOtherMethod } from '../src/parse.js';
 
 const page = (json) => `<html><head><script type="application/ld+json">${JSON.stringify(json)}</script></head></html>`;
 
@@ -197,4 +197,40 @@ test('keeps a description that only mentions a step', () => {
     recipeInstructions: ['Toast the bread.', 'Butter it.'],
   }), 'https://example.com/t');
   assert.equal(recipe.notes, 'Just Toast the bread. So good.');
+});
+
+// CookbookTests/RecipeParserTests.swift checks the same lines
+test('tidies decimal amounts', () => {
+  for (const [published, expected] of [
+    ['0.33333334326744 cup butter', '⅓ cup butter'],
+    ['0.66666668653488 cup milk', '⅔ cup milk'],
+    ['0.5 teaspoon salt', '½ teaspoon salt'],
+    ['.25 teaspoon celery seed', '¼ teaspoon celery seed'],
+    ['1.75 cups chicken broth', '1¾ cups chicken broth'],
+    ['0.33 cup sugar', '⅓ cup sugar'],
+    ['0.125 teaspoon nutmeg', '⅛ teaspoon nutmeg'],
+    ['1.9999999 cups flour', '2 cups flour'],
+    ['2.0 eggs', '2 eggs'],
+    ['0.5 to 0.75 cup water', '½ to ¾ cup water'],
+    ['1 cup plus 0.33333334326744 cup sugar', '1 cup plus ⅓ cup sugar'],
+    ['0.41666666 cup cream', '0.417 cup cream'],
+    ['0.2 teaspoon saffron', '0.2 teaspoon saffron'],
+    ['1.5 kg potatoes', '1.5 kg potatoes'],
+    ['0.5-0.75 l stock', '0.5-0.75 l stock'],
+    ['236.5882365 ml milk', '237 ml milk'],
+    ['1.500 g flour', '1.500 g flour'],
+    ['2.5% milk', '2.5% milk'],
+    ['1 (14.5 ounce) can tomatoes', '1 (14.5 ounce) can tomatoes'],
+    ['2 (9 inch) unbaked pie crusts', '2 (9 inch) unbaked pie crusts'],
+    ['1/2 cup flour', '1/2 cup flour'],
+  ]) {
+    assert.equal(tidyDecimals(published), expected);
+  }
+});
+
+test("a page's decimal amounts come in as fractions", () => {
+  const recipe = parseRecipe(page({
+    '@type': 'Recipe', name: 'Pie', recipeIngredient: ['0.33333334326744 cup butter', '1.75 cups chicken broth'], recipeInstructions: 'Bake.',
+  }), 'https://example.com/pie');
+  assert.deepEqual(recipe.ingredients, ['⅓ cup butter', '1¾ cups chicken broth']);
 });

@@ -12,14 +12,10 @@ struct RecipeURLImporter {
 
         var errorDescription: String? {
             switch self {
-            case .invalidURL:
-                return "The URL is not valid."
             case .networkError(let error):
-                return "Network error: \(error.localizedDescription)"
-            case .pageUnavailable(let status):
-                return "The page couldn't be loaded: \(RecipeParserCore.describeStatus(status))."
-            case .parsingFailed:
-                return "Could not find recipe data on this page."
+                return RecipeParserCore.fetchMessage(for: error)
+            case .invalidURL, .pageUnavailable, .parsingFailed:
+                return RecipeParserCore.noRecipeMessage
             }
         }
     }

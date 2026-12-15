@@ -649,7 +649,7 @@ final class RecipeTextImporterTests: XCTestCase {
         XCTAssertEqual(RecipeTextImporter.ImportError.empty.localizedDescription, "There's no text to read.")
         XCTAssertEqual(RecipeTextImporter.ImportError.tooLong.localizedDescription, "This is too long to be one recipe.")
         XCTAssertEqual(RecipeTextImporter.ImportError.noRecipe.localizedDescription,
-                       "Couldn't find ingredients or steps in this text.")
+                       "No recipe found.")
     }
 
     func testWindowsLineEndings() throws {
