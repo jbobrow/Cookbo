@@ -14,7 +14,7 @@ struct PendingRecipeText: Equatable {
     var suggestedTitle: String = ""
 }
 
-/// A file someone hands Cookbo, by picking it in Add from File or opening
+/// A file someone hands Cookbo, by picking it in Import Recipe or opening
 /// it from Files or Finder, sorted by what it holds.
 enum RecipeFile {
     case pdf(URL)
@@ -24,7 +24,7 @@ enum RecipeFile {
 
     static let textExtensions: Set<String> = ["md", "markdown", "txt", "text"]
 
-    /// What Add from File offers. Markdown and text files conform to plain text.
+    /// What Import Recipe's File offers. Markdown and text files conform to plain text.
     static let pickableTypes: [UTType] = [.pdf, .plainText]
 
     /// Nil for a file Cookbo can't read. A text file is read here, while
@@ -56,17 +56,62 @@ enum RecipeFile {
     }
 }
 
-/// The clipboard, for Add from Clipboard.
+/// The clipboard, for pasting into Import Recipe.
 enum Clipboard {
-    /// True when the clipboard holds text that isn't only a link, so it may
-    /// be a recipe. This looks at the kinds of data on the clipboard, not
-    /// the data itself, so iOS shows no paste prompt.
-    static var mayHoldRecipe: Bool {
+    /// True when the clipboard holds a recipe, or a link that may lead to
+    /// one, that hasn't already been pasted into Import Recipe.
+    ///
+    /// On the Mac the text is read and tried as a recipe. iOS asks the person
+    /// before an app reads the clipboard, and its pattern checks see a recipe
+    /// as any other text, so there any text or link not yet pasted counts.
+    static func holdsRecipe() -> Bool {
         #if os(macOS)
-        let types = NSPasteboard.general.types ?? []
-        return types.contains(.string) && !types.contains(.URL) && !types.contains(.fileURL)
+        let pasteboard = NSPasteboard.general
+        guard pasteboard.changeCount != pastedChangeCount,
+              let text = pasteboard.string(forType: .string)?
+                  .trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else { return false }
+        if isLink(text) { return true }
+        return (try? RecipeTextImporter.importRecipe(fromText: text)) != nil
         #else
-        return UIPasteboard.general.hasStrings && !UIPasteboard.general.hasURLs
+        let pasteboard = UIPasteboard.general
+        guard pasteboard.changeCount != pastedChangeCount else { return false }
+        return pasteboard.hasStrings || pasteboard.hasURLs
+        #endif
+    }
+
+    /// A lone web or Cookbo link, with nothing around it.
+    static func isLink(_ text: String) -> Bool {
+        guard !text.contains(where: \.isWhitespace), let url = URL(string: text),
+              let scheme = url.scheme?.lowercased() else { return false }
+        return ["http", "https", "cookbook"].contains(scheme)
+    }
+
+    /// Notes that what's on the clipboard now has been pasted, so Paste
+    /// doesn't offer it again.
+    static func markPasted() {
+        #if os(macOS)
+        pastedChangeCount = NSPasteboard.general.changeCount
+        #else
+        pastedChangeCount = UIPasteboard.general.changeCount
+        #endif
+    }
+
+    /// The clipboard's change count when it was last pasted from, kept
+    /// across launches.
+    private static var pastedChangeCount: Int? {
+        get { UserDefaults.standard.object(forKey: pastedKey) as? Int }
+        set { UserDefaults.standard.set(newValue, forKey: pastedKey) }
+    }
+    private static let pastedKey = "clipboardPastedChangeCount"
+
+    /// Puts text on the clipboard.
+    static func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
         #endif
     }
 

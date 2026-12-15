@@ -19,14 +19,14 @@ struct WhatsNew {
     /// an entry shows nothing.
     static let releases: [WhatsNew] = [
         WhatsNew(version: "1.7", items: [
-            Item(icon: "sparkles", title: "Recipes from AI assistants",
-                 detail: "Ask Claude, ChatGPT or another assistant for a recipe, even from a photo of a cookbook page, then copy its reply into Cookbo. No special prompt needed."),
-            Item(icon: "doc.on.clipboard", title: "Add from Clipboard",
-                 detail: "Copied a recipe? Tap + and choose Add from Clipboard to check it and save it."),
-            Item(icon: "doc.text", title: "Add from File",
-                 detail: "Bring in a PDF, Markdown or text file from the + menu, or open one with Cookbo from Files."),
-            Item(icon: "camera", title: "Add from Camera",
+            Item(icon: "square.and.arrow.down", title: "Import Recipe",
+                 detail: "Tap + and choose Import Recipe for every way in: a link, copied text, a file, photos of a cookbook page or an AI assistant."),
+            Item(icon: "square.and.arrow.up", title: "Share to Cookbo",
+                 detail: "Still the quickest: on any recipe page, tap Share, then Cookbo. Import Recipe shows how to keep Cookbo in reach."),
+            Item(icon: "camera", title: "Cookbook pages",
                  detail: "With Apple Intelligence, photograph a cookbook page, or pick photos of one, and Cookbo reads the recipe on this device, marking any amount worth a second look."),
+            Item(icon: "sparkles", title: "Recipes from AI assistants",
+                 detail: "Ask Claude, ChatGPT or another assistant for a recipe, even from a photo of a cookbook page, then share or paste its reply. No special prompt needed."),
             Item(icon: "link", title: "Recipe links",
                  detail: "Tap a cookbo.app link an assistant writes, and its recipe opens in Cookbo, ready to save."),
             Item(icon: "wand.and.stars", title: "Add Recipe in Shortcuts",

@@ -202,6 +202,7 @@ class ShareViewController: UIViewController {
     /// The app adds it the next time it comes to the front.
     private func saveRecipe(_ recipe: RecipeParser.ParsedRecipe) {
         PendingRecipes.save(recipe)
+        PendingRecipes.hasShared = true
     }
 
     private func dismiss() {
@@ -256,6 +257,7 @@ class ShareViewController: NSViewController {
     /// The app adds it the next time it comes to the front.
     private func saveRecipe(_ recipe: RecipeParser.ParsedRecipe) {
         PendingRecipes.save(recipe)
+        PendingRecipes.hasShared = true
     }
 
     private func dismiss() {

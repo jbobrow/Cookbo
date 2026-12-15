@@ -13,6 +13,15 @@ enum PendingRecipes {
     /// Posted after a recipe is written, for an app that's already running.
     static let didAdd = Notification.Name("PendingRecipes.didAdd")
 
+    /// True once a recipe has come in through the share sheet. The app stops
+    /// pointing to the share sheet then, since this person knows it. iOS
+    /// doesn't tell an app where it sits in the share sheet, so this stands in.
+    static var hasShared: Bool {
+        get { UserDefaults(suiteName: appGroupID)?.bool(forKey: hasSharedKey) ?? false }
+        set { UserDefaults(suiteName: appGroupID)?.set(newValue, forKey: hasSharedKey) }
+    }
+    private static let hasSharedKey = "hasSharedToCookbo"
+
     /// The folder in the app group's container, or nil without the entitlement.
     static var folder: URL? {
         FileManager.default

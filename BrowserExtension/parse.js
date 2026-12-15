@@ -64,7 +64,7 @@ function extractRecipe(dict, sourceURL) {
     .filter((i) => typeof i === 'string')
     // Some sites put the whole list in one string, a line each
     .flatMap((i) => i.replace(/<br\s*\/?>|<\/(?:p|li|div)>/gi, '\n').split('\n'))
-    .map((i) => stripLeadingBullets(stripHTML(i)))
+    .map((i) => tidyDecimals(stripLeadingBullets(stripHTML(i))))
     .filter(Boolean);
 
   const { steps, otherMethods } = extractSteps(dict.recipeInstructions);
@@ -85,6 +85,48 @@ function extractRecipe(dict, sourceURL) {
     source: hostname(sourceURL),
     sourceURL,
   };
+}
+
+const DECIMAL_AMOUNT = /(?<![\d.,/\p{L}])\d*\.\d+(?![\d/]|[.,]\d)/gu;
+// A metric unit or % straight after a number, or after the range it starts
+const METRIC_UNIT = /^(?:\s*(?:-|–|to)\s*[\d.]+)?[\s-]*(?:(?:kg|gr?|gm|mg|ml|cl|dl|l|cm|mm|(?:kilo|milli|centi|deci)?(?:gram|liter|litre|meter|metre)s?|kilos?)\b|[%°])/i;
+const FRACTIONS = [
+  [0, ''], [1 / 8, '⅛'], [1 / 6, '⅙'], [1 / 4, '¼'], [1 / 3, '⅓'], [3 / 8, '⅜'], [1 / 2, '½'],
+  [5 / 8, '⅝'], [2 / 3, '⅔'], [3 / 4, '¾'], [5 / 6, '⅚'], [7 / 8, '⅞'], [1, ''],
+];
+
+/**
+ * "0.33333334326744 cup butter" → "⅓ cup butter". The amount a line starts
+ * with, and any long decimal after it, becomes a fraction; metric amounts and
+ * percentages stay decimal; a long decimal that isn't a common fraction is cut
+ * to three significant digits. Same as RecipeParserCore.tidyingDecimals.
+ */
+export function tidyDecimals(line) {
+  return line.replace(DECIMAL_AMOUNT, (number, offset) => {
+    const value = Number(number);
+    const decimals = number.length - number.indexOf('.') - 1;
+    const isMetric = METRIC_UNIT.test(line.slice(offset + number.length));
+    const leads = /^(?:[\d\s.½¼¾⅓⅔⅛⅜⅝⅞⅙⅚–-]|to\b)*$/.test(line.slice(0, offset));
+    const fraction = !isMetric && (leads || decimals >= 3) ? fractionLabel(value) : null;
+    if (fraction) return fraction;
+    // Three decimals before a metric unit may be a thousand: "1.500 g"
+    if (decimals > 3 || (decimals === 3 && !isMetric)) return threeDigits(value);
+    return number;
+  });
+}
+
+function fractionLabel(value) {
+  const whole = Math.floor(value);
+  // As close as two decimals bring it: 0.33, 0.67, 0.13
+  const match = FRACTIONS.find(([amount]) => Math.abs(value - whole - amount) < 0.0068);
+  if (!match) return null;
+  const count = whole + (match[0] === 1 ? 1 : 0);
+  return count === 0 ? match[1] || null : `${count}${match[1]}`;
+}
+
+function threeDigits(value) {
+  if (!(value > 0)) return '0';
+  return String(Number(value.toFixed(Math.max(0, 2 - Math.floor(Math.log10(value))))));
 }
 
 function extractSteps(instructions) {

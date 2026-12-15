@@ -41,7 +41,7 @@ struct AddRecipeIntent: AppIntent {
         do {
             recipe = try RecipeTextImporter.importRecipe(fromText: text)
         } catch let error as RecipeTextImporter.ImportError {
-            // "Couldn't find ingredients or steps in this text.", as the preview says it
+            // "No recipe found.", as the preview says it
             throw AddRecipeError(message: error.errorDescription ?? "Couldn’t read this recipe.")
         }
 

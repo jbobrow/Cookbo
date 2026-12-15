@@ -1,5 +1,7 @@
 import SwiftUI
 import ImageIO
+import PhotosUI
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #else
@@ -69,8 +71,23 @@ struct ImportRecipeFromURLView: View {
     @State private var enlargedPhoto: PhotoPage?
     private let initialPDF: URL?
     private let initialText: PendingRecipeText?
-    /// Kept as the sheet opened with them, however the list behind it changes.
+    /// The photos being read: those the sheet opened with, kept however the
+    /// list behind it changes, or those scanned or picked here.
     @State private var initialPhotos: [Data]
+    /// Whether the clipboard holds a recipe, or a link, to paste.
+    @State private var canPaste = false
+    /// Whether this person has shared a recipe to Cookbo, and so knows the way.
+    @State private var hasShared = PendingRecipes.hasShared
+    @State private var showingScanner = false
+    @State private var showingPhotoPicker = false
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    @State private var showingFilePicker = false
+    @State private var showingAssistantGuide = false
+    @State private var showingLinkOrText = false
+    @State private var showingShareSteps = false
+    /// The recipe came from a link typed or pasted here, which sharing the
+    /// page to Cookbo would have brought in without the copy and paste.
+    @State private var couldHaveShared = false
 
     /// `initialPDF` is a file already picked or opened. `initialText` is
     /// recipe text from the clipboard, a picked file or an opened one.
@@ -86,16 +103,22 @@ struct ImportRecipeFromURLView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if initialPhotos.isEmpty {
-                    urlInputSection
-                    if parsedRecipe == nil {
-                        assistantSection
-                    }
-                } else {
-                    photosSection
-                }
                 if let error = errorMessage {
                     errorSection(error)
+                }
+                if !initialPhotos.isEmpty {
+                    photosSection
+                } else if isLoading {
+                    loadingSection
+                } else if parsedRecipe == nil {
+                    // Every way in, each a box: the share sheet over them, as
+                    // the quickest, until it has been used
+                    if !hasShared {
+                        shareSection
+                    }
+                    sourcesSection
+                } else if !urlString.isEmpty {
+                    urlInputSection
                 }
                 if let parsed = parsedRecipe {
                     previewSection(parsed)
@@ -149,6 +172,43 @@ struct ImportRecipeFromURLView: View {
             .sheet(item: $enlargedPhoto) { page in
                 PhotoPageView(data: initialPhotos[page.id])
             }
+            .navigationDestination(isPresented: $showingAssistantGuide) {
+                AssistantGuideView()
+            }
+            .navigationDestination(isPresented: $showingLinkOrText) {
+                LinkOrTextView { text, pasted in
+                    if pasted { Clipboard.markPasted() }
+                    showingLinkOrText = false
+                    paste(text)
+                }
+            }
+            .fileImporter(isPresented: $showingFilePicker, allowedContentTypes: RecipeFile.pickableTypes) { result in
+                guard case .success(let url) = result else { return }
+                importFile(url)
+            }
+            .photosPicker(isPresented: $showingPhotoPicker, selection: $pickedPhotos,
+                          maxSelectionCount: PhotoRecipeImporter.maxPhotos,
+                          selectionBehavior: .ordered, matching: .images)
+            .onChange(of: pickedPhotos) { _, items in loadPickedPhotos(items) }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $showingScanner) {
+                PageScannerView { pages in
+                    initialPhotos = pages
+                    importPhotos()
+                }
+                .ignoresSafeArea()
+            }
+            #endif
+            .onAppear(perform: checkClipboard)
+            .onReceive(NotificationCenter.default.publisher(for: Clipboard.appBecameActive)) { _ in
+                hasShared = PendingRecipes.hasShared
+                checkClipboard()
+            }
+            #if os(iOS)
+            .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
+                checkClipboard()
+            }
+            #endif
         }
     }
 
@@ -157,30 +217,150 @@ struct ImportRecipeFromURLView: View {
     private var urlInputSection: some View {
         Section {
             #if os(macOS)
-            TextField("Recipe URL", text: $urlString, prompt: Text("https://example.com/recipe"))
+            TextField("Recipe Link", text: $urlString, prompt: Text(verbatim: "https://example.com/recipe"))
                 .labelsHidden()
-                .onSubmit(fetchRecipe)
+                .onSubmit(fetchFromLink)
             #else
-            URLTextField(text: $urlString, onSubmit: fetchRecipe)
+            URLTextField(text: $urlString, onSubmit: fetchFromLink)
             #endif
             fetchButton
         } header: {
-            Text("Recipe URL")
-        } footer: {
-            Text("Paste a URL from a recipe website to automatically import the ingredients and steps.")
+            sectionHeader("Recipe Link")
         }
     }
 
-    /// Where a recipe from an AI assistant comes in. Its reply is read as it
-    /// is, so there's no prompt to copy first.
-    private var assistantSection: some View {
+    /// The share sheet, the quickest way in: one tap from the recipe's own
+    /// page, with no link to copy. Shown first, with how to bring Cookbo into
+    /// the first four of the sheet's row of apps, which show without scrolling.
+    private var shareSection: some View {
         Section {
-            Link(destination: URL(string: "https://cookbo.app/assistants")!) {
-                Label("Recipes from AI Assistants", systemImage: "sparkles")
+            VStack(alignment: .leading, spacing: 12) {
+                #if os(iOS)
+                ShareSheetApps(order: ShareSheetApps.cookboInReach, highlightsCookbo: true)
+                    .padding(.top, 6)
+                #endif
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Share to Cookbo")
+                        .font(.headline)
+                    #if os(macOS)
+                    Text("On a recipe page in Safari, click Share, then Import to Cookbo. Just the recipe comes in, without the ads and the life story.")
+                        .foregroundStyle(.secondary)
+                    #else
+                    Text("On a recipe page in Safari or any app, tap Share, then \(ShareSheetApps.cookboLabel). Just the recipe comes in, without the ads and the life story.")
+                        .foregroundStyle(.secondary)
+                    #endif
+                }
             }
-        } footer: {
-            Text("Copy a recipe from your AI assistant, then choose Add from Clipboard. Or share its reply to Cookbo.")
+            #if os(iOS)
+            DisclosureGroup("Keep Cookbo in Reach", isExpanded: $showingShareSteps) {
+                VStack(alignment: .leading, spacing: 14) {
+                    ShareFirstSteps(carded: false)
+                    ShareFirstButton()
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.vertical, 6)
+            }
+            #endif
         }
+    }
+
+    /// A link being fetched.
+    private var loadingSection: some View {
+        Section {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Fetching the recipe…")
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// Every way in but the share sheet, each a box: a link or text, photos
+    /// of cookbook pages, a file, and help with AI assistants.
+    private var sourcesSection: some View {
+        Section {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 10)], spacing: 10) {
+                // Marked when something new is copied, to paste on its page
+                sourceTile("Link or Text", canPaste ? "Something's copied" : "A recipe page, or a recipe's text",
+                           systemImage: canPaste ? "doc.on.clipboard" : "link", highlighted: canPaste) {
+                    showingLinkOrText = true
+                }
+                // Only where Apple's on-device model can sort what the photo shows
+                if PhotoRecipeImporter.isAvailable {
+                    #if os(iOS)
+                    if PageScannerView.isSupported {
+                        sourceTile("Camera", "Scan cookbook pages", systemImage: "camera") {
+                            showingScanner = true
+                        }
+                    }
+                    #endif
+                    sourceTile("Photos", "Pages you've photographed", systemImage: "photo.on.rectangle") {
+                        showingPhotoPicker = true
+                    }
+                }
+                sourceTile("File", "PDF, Markdown or text", systemImage: "doc.text") {
+                    showingFilePicker = true
+                }
+                sourceTile("AI Assistant", "How to ask for a recipe", systemImage: "sparkles") {
+                    showingAssistantGuide = true
+                }
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+        } header: {
+            if !hasShared {
+                sectionHeader("More Ways In")
+            }
+        }
+    }
+
+    private func sourceTile(_ title: String, _ detail: String, systemImage: String,
+                            highlighted: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 4) {
+                Image(systemName: systemImage)
+                    .font(.title2)
+                    .foregroundStyle(.tint)
+                    .frame(height: 30, alignment: .leading)
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+            .padding(12)
+            .background(Self.tileBackground, in: RoundedRectangle(cornerRadius: Self.tileRadius, style: .continuous))
+            .overlay {
+                if highlighted {
+                    RoundedRectangle(cornerRadius: Self.tileRadius, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: 2)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Self.tileRadius, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// As round as the form's own sections, which clip the outer tiles'
+    /// corners: iOS 26 rounds them more.
+    private static var tileRadius: CGFloat {
+        #if os(iOS)
+        if #available(iOS 26, *) { return 26 }
+        #endif
+        return 12
+    }
+
+    /// The same color as the form's rows around the tiles.
+    private static var tileBackground: Color {
+        #if os(macOS)
+        Color(nsColor: .quaternarySystemFill)
+        #else
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #endif
     }
 
     /// The photos being read, and how the read is going.
@@ -214,7 +394,7 @@ struct ImportRecipeFromURLView: View {
                 .padding(.vertical, 4)
             }
         } header: {
-            Text(initialPhotos.count > 1 ? "Photos" : "Photo")
+            sectionHeader(initialPhotos.count > 1 ? "Photos" : "Photo")
         } footer: {
             if readingPage != nil {
                 Text("Reading a page takes up to half a minute, all on this device.")
@@ -251,13 +431,13 @@ struct ImportRecipeFromURLView: View {
 
     private func errorSection(_ error: String) -> some View {
         Section {
-            Label(error, systemImage: "exclamationmark.triangle")
-                .foregroundColor(.red)
+            Label(error, systemImage: "exclamationmark.circle")
+                .foregroundStyle(.secondary)
         }
     }
 
     private func previewSection(_ parsed: RecipeURLImporter.ParsedRecipe) -> some View {
-        Section("Preview") {
+        Section {
             if let image = previewImage {
                 image
                     .resizable()
@@ -277,6 +457,16 @@ struct ImportRecipeFromURLView: View {
             if parsed.cookDuration > 0 {
                 LabeledContent("Cook Time", value: formatDuration(parsed.cookDuration))
             }
+        } header: {
+            sectionHeader("Preview")
+        } footer: {
+            if couldHaveShared && !hasShared {
+                #if os(macOS)
+                Text("Next time, skip copying the link: in Safari, click Share, then Import to Cookbo.")
+                #else
+                Text("Next time, skip copying the link: on the recipe's page, tap Share, then \(ShareSheetApps.cookboLabel).")
+                #endif
+            }
         }
     }
 
@@ -293,7 +483,7 @@ struct ImportRecipeFromURLView: View {
     private func ingredientsPreview(_ parsed: RecipeURLImporter.ParsedRecipe) -> some View {
         if !parsed.ingredients.isEmpty {
             let hasGroupNames = parsed.ingredientGroups.contains { !$0.name.isEmpty }
-            Section("Ingredients") {
+            Section {
                 ForEach(Array(parsed.ingredientGroups.enumerated()), id: \.offset) { _, group in
                     if hasGroupNames && !group.name.isEmpty {
                         Text(group.name)
@@ -304,8 +494,19 @@ struct ImportRecipeFromURLView: View {
                         checkable(ingredient)
                     }
                 }
+            } header: {
+                sectionHeader("Ingredients")
             }
         }
+    }
+
+    /// A section's title, as the rest of the app sets them: in headline
+    /// type, as written, rather than the form's small capitals.
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(Color.primary)
+            .textCase(nil)
     }
 
     /// A line read from a photo, marked when it's worth checking against it.
@@ -326,7 +527,7 @@ struct ImportRecipeFromURLView: View {
     @ViewBuilder
     private func directionsPreview(_ parsed: RecipeURLImporter.ParsedRecipe) -> some View {
         if !parsed.directions.isEmpty {
-            Section("Directions") {
+            Section {
                 ForEach(Array(parsed.directions.enumerated()), id: \.offset) { index, step in
                     HStack(alignment: .top, spacing: 8) {
                         Text("\(index + 1).")
@@ -334,6 +535,8 @@ struct ImportRecipeFromURLView: View {
                         checkable(step)
                     }
                 }
+            } header: {
+                sectionHeader("Directions")
             }
         }
     }
@@ -349,6 +552,72 @@ struct ImportRecipeFromURLView: View {
     }
 
     // MARK: - Actions
+
+    /// A link typed or pasted into the field.
+    private func fetchFromLink() {
+        couldHaveShared = true
+        fetchRecipe()
+    }
+
+    private func checkClipboard() {
+        canPaste = Clipboard.holdsRecipe()
+    }
+
+    /// Text pasted or typed: a link to fetch, a Cookbo link with its recipe
+    /// inside, or the recipe itself.
+    private func paste(_ text: String) {
+        canPaste = Clipboard.holdsRecipe()
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A link typed without its https://
+        if !trimmed.contains(where: \.isWhitespace), !trimmed.contains("://"), trimmed.contains(".") {
+            trimmed = "https://" + trimmed
+        }
+        if Clipboard.isLink(trimmed), let url = URL(string: trimmed) {
+            switch ImportLink.parse(url) {
+            case .text(let recipe):
+                importText(PendingRecipeText(text: recipe))
+            case .page(let page):
+                urlString = page
+                fetchRecipe()
+            case nil:
+                urlString = trimmed
+                fetchFromLink()
+            }
+        } else {
+            importText(PendingRecipeText(text: text))
+        }
+    }
+
+    /// A file picked here: recipe text or a PDF to preview, or recipes
+    /// Cookbo exported, saved straight away.
+    private func importFile(_ url: URL) {
+        switch RecipeFile(url: url) {
+        case .text(let text):
+            importText(text)
+        case .pdf(let url):
+            importPDF(.success(url))
+        case .export(let url):
+            store.importRecipeFiles([url])
+            dismiss()
+        case nil:
+            errorMessage = "Cookbo can read recipes from PDF, Markdown and text files."
+        }
+    }
+
+    /// The picked photos, in the order picked.
+    private func loadPickedPhotos(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        pickedPhotos = []
+        Task {
+            var photos: [Data] = []
+            for item in items {
+                if let data = try? await item.loadTransferable(type: Data.self) { photos.append(data) }
+            }
+            guard !photos.isEmpty else { return }
+            initialPhotos = photos
+            importPhotos()
+        }
+    }
 
     private func fetchRecipe() {
         guard !urlString.isEmpty else { return }
@@ -535,3 +804,216 @@ private struct PhotoPageView: View {
         #endif
     }
 }
+
+/// How to get a recipe from an AI assistant into Cookbo. Its reply is read
+/// as it is, so no special prompt is needed; one line makes it tidier.
+private struct AssistantGuideView: View {
+    @State private var copied = false
+
+    private static let request = "Write it for Cookbo: cookbo.app/llms.txt"
+
+    var body: some View {
+        Form {
+            Section {
+                step(1, "Ask Claude, ChatGPT or another assistant for a recipe, or send it a photo of a cookbook page.")
+                step(2, "Share its reply to Cookbo, or copy it.")
+                step(3, "If you copied it, come back to Import Recipe and paste.")
+            } footer: {
+                Text("No special prompt is needed: Cookbo reads the reply as it is.")
+            }
+
+            Section {
+                Text(Self.request)
+                    .font(.body.monospaced())
+                    .textSelection(.enabled)
+                Button(action: copyRequest) {
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+            } header: {
+                Text("For a Tidier Recipe")
+                    .font(.headline)
+                    .foregroundStyle(Color.primary)
+                    .textCase(nil)
+            } footer: {
+                Text("End your request with this line. The assistant then writes the recipe as Cookbo reads it best, and may give you a link that opens it here.")
+            }
+
+            Section {
+                Link(destination: URL(string: "https://cookbo.app/assistants")!) {
+                    Label("More About AI Assistants", systemImage: "safari")
+                }
+            }
+        }
+        #if os(macOS)
+        .formStyle(.grouped)
+        #endif
+        #if os(macOS)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 380, idealHeight: 520)
+        #endif
+        .navigationTitle("AI Assistant")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(Color.accentColor, in: Circle())
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func copyRequest() {
+        Clipboard.copy(Self.request)
+        copied = true
+    }
+}
+
+/// A link or a recipe's text: pasted with one tap, which iOS doesn't ask
+/// to allow, or typed or pasted into the field.
+private struct LinkOrTextView: View {
+    /// The text, and whether it came from the clipboard.
+    let onImport: (String, Bool) -> Void
+    @State private var text = ""
+    /// Whether there's something copied to paste; the button shows only then.
+    @State private var canPaste = Clipboard.holdsRecipe()
+
+    private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Form {
+            if canPaste {
+                Section {
+                    #if os(iOS)
+                    WidePasteButton { onImport($0, true) }
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                    #else
+                    Button {
+                        if let pasted = Clipboard.text { onImport(pasted, true) }
+                    } label: {
+                        Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .controlSize(.large)
+                    #endif
+                } header: {
+                    #if os(iOS)
+                    // iOS words the button itself, as only "Paste"
+                    header("From Your Clipboard")
+                    #endif
+                }
+            }
+
+            Section {
+                TextField("Link or Text", text: $text,
+                          // Verbatim, or the address would be drawn as a link
+                          prompt: Text(verbatim: "A link, like example.com/recipe, or the recipe's text")
+                              .foregroundStyle(Color.secondary),
+                          axis: .vertical)
+                    .lineLimit(3...12)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    #endif
+                    .labelsHidden()
+            } header: {
+                header("Enter a Link or Recipe")
+            }
+        }
+        .onAppear { canPaste = Clipboard.holdsRecipe() }
+        .onReceive(NotificationCenter.default.publisher(for: Clipboard.appBecameActive)) { _ in
+            canPaste = Clipboard.holdsRecipe()
+        }
+        #if os(macOS)
+        .formStyle(.grouped)
+        #endif
+        #if os(macOS)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 380, idealHeight: 520)
+        #endif
+        .navigationTitle("Link or Text")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Import") { onImport(typed, false) }
+                    .disabled(typed.isEmpty)
+            }
+        }
+    }
+
+    private func header(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(Color.primary)
+            .textCase(nil)
+    }
+}
+
+#if os(iOS)
+/// The system's paste control, as wide as its row, which SwiftUI's
+/// PasteButton won't stretch to. iOS doesn't ask to allow a paste made
+/// with it, and in return words it itself.
+private struct WidePasteButton: UIViewRepresentable {
+    let onPaste: @MainActor (String) -> Void
+
+    func makeCoordinator() -> Receiver { Receiver(onPaste: onPaste) }
+
+    func makeUIView(context: Context) -> UIPasteControl {
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconAndLabel
+        configuration.cornerStyle = .capsule
+        configuration.baseBackgroundColor = .tintColor
+        configuration.baseForegroundColor = .white
+        let control = UIPasteControl(configuration: configuration)
+        control.target = context.coordinator
+        return control
+    }
+
+    func updateUIView(_ control: UIPasteControl, context: Context) {
+        context.coordinator.onPaste = onPaste
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? uiView.intrinsicContentSize.width, height: 50)
+    }
+
+    /// Takes what's pasted: text, or a link copied with no text beside it.
+    final class Receiver: UIResponder {
+        var onPaste: @MainActor (String) -> Void
+
+        init(onPaste: @escaping @MainActor (String) -> Void) {
+            self.onPaste = onPaste
+            super.init()
+            pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers: [
+                UTType.utf8PlainText.identifier, UTType.plainText.identifier, UTType.url.identifier,
+            ])
+        }
+
+        override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
+            itemProviders.contains { $0.canLoadObject(ofClass: String.self) || $0.canLoadObject(ofClass: URL.self) }
+        }
+
+        override func paste(itemProviders: [NSItemProvider]) {
+            let onPaste = onPaste
+            if let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: String.self) }) {
+                _ = provider.loadObject(ofClass: String.self) { text, _ in
+                    guard let text else { return }
+                    Task { @MainActor in onPaste(text) }
+                }
+            } else if let provider = itemProviders.first(where: { $0.canLoadObject(ofClass: URL.self) }) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in onPaste(url.absoluteString) }
+                }
+            }
+        }
+    }
+}
+#endif

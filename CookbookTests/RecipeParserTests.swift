@@ -24,6 +24,45 @@ final class RecipeParserTests: XCTestCase {
         </script></head><body></body></html>
         """#
 
+    // worker/test/parse.test.js checks the same lines
+    func testDecimalAmountsAreTidied() {
+        for (published, expected) in [
+            ("0.33333334326744 cup butter", "⅓ cup butter"),
+            ("0.66666668653488 cup milk", "⅔ cup milk"),
+            ("0.5 teaspoon salt", "½ teaspoon salt"),
+            (".25 teaspoon celery seed", "¼ teaspoon celery seed"),
+            ("1.75 cups chicken broth", "1¾ cups chicken broth"),
+            ("0.33 cup sugar", "⅓ cup sugar"),
+            ("0.125 teaspoon nutmeg", "⅛ teaspoon nutmeg"),
+            ("1.9999999 cups flour", "2 cups flour"),
+            ("2.0 eggs", "2 eggs"),
+            ("0.5 to 0.75 cup water", "½ to ¾ cup water"),
+            ("1 cup plus 0.33333334326744 cup sugar", "1 cup plus ⅓ cup sugar"),
+            ("0.41666666 cup cream", "0.417 cup cream"),
+            ("0.2 teaspoon saffron", "0.2 teaspoon saffron"),
+            ("1.5 kg potatoes", "1.5 kg potatoes"),
+            ("0.5-0.75 l stock", "0.5-0.75 l stock"),
+            ("236.5882365 ml milk", "237 ml milk"),
+            ("1.500 g flour", "1.500 g flour"),
+            ("2.5% milk", "2.5% milk"),
+            ("1 (14.5 ounce) can tomatoes", "1 (14.5 ounce) can tomatoes"),
+            ("2 (9 inch) unbaked pie crusts", "2 (9 inch) unbaked pie crusts"),
+            ("1/2 cup flour", "1/2 cup flour"),
+        ] {
+            XCTAssertEqual(RecipeParserCore.tidyingDecimals(published), expected)
+        }
+    }
+
+    func testAPagesDecimalAmountsComeInAsFractions() {
+        let html = #"""
+            <script type="application/ld+json">{"@type":"Recipe","name":"Pie",
+            "recipeIngredient":["0.33333334326744 cup butter","1.75 cups chicken broth"],
+            "recipeInstructions":"Bake."}</script>
+            """#
+        let recipe = RecipeParserCore.parseRecipe(html: html, sourceURL: "https://example.com/pie")
+        XCTAssertEqual(recipe?.ingredients, ["⅓ cup butter", "1¾ cups chicken broth"])
+    }
+
     func testInlineNumberedStepsAreSplit() {
         let recipe = RecipeParserCore.parseRecipe(html: Self.potRoastHTML, sourceURL: "https://www.halfbakedharvest.com/x/")
         XCTAssertEqual(recipe?.directions.count, 6)
@@ -113,6 +152,7 @@ final class RecipeParserTests: XCTestCase {
         XCTAssertNil(RecipeParserCore.errorStatus(of: URLResponse(url: url, mimeType: "text/html",
                                                                   expectedContentLength: 0, textEncodingName: nil)),
                      "not HTTP, nothing to judge")
-        XCTAssertEqual(RecipeParserCore.describeStatus(404), "not found (404)")
+        XCTAssertEqual(RecipeParserCore.fetchMessage(for: URLError(.cannotFindHost)), "No recipe found.")
+        XCTAssertEqual(RecipeParserCore.fetchMessage(for: URLError(.notConnectedToInternet)), "You're offline. Try again when you're connected.")
     }
 }

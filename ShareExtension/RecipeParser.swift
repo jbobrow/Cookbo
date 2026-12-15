@@ -6,20 +6,16 @@ struct RecipeParser {
 
     enum ParseError: LocalizedError {
         case invalidURL
-        case networkError(String)
+        case networkError(Error)
         case pageUnavailable(Int)
         case parsingFailed
 
         var errorDescription: String? {
             switch self {
-            case .invalidURL:
-                return "The URL is not valid."
-            case .networkError(let message):
-                return "Network error: \(message)"
-            case .pageUnavailable(let status):
-                return "The page couldn't be loaded: \(RecipeParserCore.describeStatus(status))."
-            case .parsingFailed:
-                return "Could not find recipe data on this page."
+            case .networkError(let error):
+                return RecipeParserCore.fetchMessage(for: error)
+            case .invalidURL, .pageUnavailable, .parsingFailed:
+                return RecipeParserCore.noRecipeMessage
             }
         }
     }
@@ -46,7 +42,7 @@ struct RecipeParser {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            throw ParseError.networkError(error.localizedDescription)
+            throw ParseError.networkError(error)
         }
 
         // Instagram keeps its oEmbed fallback below, whatever the page answered

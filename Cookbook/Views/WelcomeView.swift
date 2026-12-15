@@ -82,7 +82,7 @@ struct WelcomeView: View {
             }
         case .shareFirst:
             WalkthroughPage(title: "Keep Cookbo up front",
-                            message: "Move Cookbo to the start of your share sheet once, and every recipe after that is two taps away.") {
+                            message: "Move Cookbo into the first four apps of your share sheet once, and every recipe after that is two taps away.") {
                 ShareFirstArt(showing: showing)
             } detail: {
                 ShareFirstSteps()
@@ -409,7 +409,7 @@ private struct SaveArt: View {
                 .padding(.top, -26)
                 .padding(.horizontal, 22)
             #else
-            ShareSheetApps(order: [.cookbo, .messages, .mail, .notes, .more], highlightsCookbo: true)
+            ShareSheetApps(order: ShareSheetApps.cookboInReach, highlightsCookbo: true)
                 .padding(.top, -34)
                 .padding(.horizontal, 6)
             #endif
@@ -456,10 +456,13 @@ private struct SaveArt: View {
 
 /// The share sheet's row of apps, Cookbo among them. The others are
 /// stand-ins rather than anyone's real icons.
-private struct ShareSheetApps: View {
+struct ShareSheetApps: View {
     enum App: Hashable {
-        case cookbo, messages, mail, notes, more
+        case cookbo, messages, mail, notes, reminders, more
     }
+
+    /// Cookbo fourth, the last of the apps the row shows without scrolling.
+    static let cookboInReach: [App] = [.messages, .mail, .notes, .cookbo, .more]
 
     let order: [App]
     var highlightsCookbo = false
@@ -508,6 +511,7 @@ private struct ShareSheetApps: View {
         case .messages: symbol("message.fill", on: .green)
         case .mail: symbol("envelope.fill", on: .blue)
         case .notes: symbol("note.text", on: .orange)
+        case .reminders: symbol("checklist", on: .red)
         case .more:
             Image(systemName: "ellipsis")
                 .font(.system(size: 18, weight: .bold))
@@ -538,12 +542,14 @@ private struct ShareSheetApps: View {
         case .messages: "Messages"
         case .mail: "Mail"
         case .notes: "Notes"
+        case .reminders: "Reminders"
         case .more: "More"
         }
     }
 }
 
-/// Cookbo hopping from the end of the share sheet's row to the front.
+/// Cookbo hopping into the fourth place in the share sheet's row, the last
+/// the row shows without scrolling.
 private struct ShareFirstArt: View {
     let showing: Bool
 
@@ -551,8 +557,8 @@ private struct ShareFirstArt: View {
     @State private var moved = false
 
     var body: some View {
-        ShareSheetApps(order: moved ? [.cookbo, .messages, .mail, .notes, .more]
-                                    : [.messages, .mail, .notes, .cookbo, .more],
+        ShareSheetApps(order: moved ? ShareSheetApps.cookboInReach
+                                    : [.messages, .mail, .notes, .reminders, .more],
                        highlightsCookbo: moved)
             .produce([(.peapod, 0.05), (.radish, 0.18)], em: 48, showing: showing, inset: 24)
         // Moves each time the page comes into view, after a moment to see
@@ -568,14 +574,21 @@ private struct ShareFirstArt: View {
 }
 
 /// The taps that move Cookbo to the front, as the share sheet words them.
-private struct ShareFirstSteps: View {
+struct ShareFirstSteps: View {
+    /// On a card of its own, as the tour shows it, or bare in a list.
+    var carded = true
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let steps = VStack(alignment: .leading, spacing: 12) {
             step(1, "Tap **More** at the end of the row of apps")
             step(2, "Tap **Edit**")
-            step(3, "Tap **+** beside **\(ShareSheetApps.cookboLabel)**, then drag it to the top of Favorites")
+            step(3, "Tap **+** beside **\(ShareSheetApps.cookboLabel)**, then drag it into the first four of Favorites")
         }
-        .artCard()
+        if carded {
+            steps.artCard()
+        } else {
+            steps
+        }
     }
 
     private func step(_ number: Int, _ text: String) -> some View {
@@ -595,7 +608,7 @@ private struct ShareFirstSteps: View {
 /// Opens the real share sheet, with Cookbo in it, to make the change right
 /// there. It shares the sample recipe's page, so tapping Cookbo instead
 /// imports a recipe like any other.
-private struct ShareFirstButton: View {
+struct ShareFirstButton: View {
     var body: some View {
         ShareLink(item: URL(string: SampleRecipe.sourceURL)!,
                   preview: SharePreview(SampleRecipe.title, image: Image("AppIconImage"))) {

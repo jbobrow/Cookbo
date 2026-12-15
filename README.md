@@ -71,8 +71,8 @@ A clean, minimalist SwiftUI app for iOS, iPadOS, and macOS that manages multiple
 
 ### Import/Export
 - **Import Recipes**: Add recipes from `.cookbook.json` files
-- **Import from PDF**: Read a recipe card, handout or saved page from a PDF, through Add from File or the share sheet
-- **Import Recipe Text**: Read a recipe written as Markdown or plain text, such as an AI assistant's reply, through the share sheet, Add from Clipboard, Add from File, opening a `.md` or `.txt` file, or a `cookbook://import?text=` link (see [docs/assistants.html](docs/assistants.html))
+- **Import from PDF**: Read a recipe card, handout or saved page from a PDF, through Import Recipe or the share sheet
+- **Import Recipe Text**: Read a recipe written as Markdown or plain text, such as an AI assistant's reply, through the share sheet, pasting or picking a file in Import Recipe, opening a `.md` or `.txt` file, or a `cookbook://import?text=` link (see [docs/assistants.html](docs/assistants.html))
 - **Add Recipe in Shortcuts and Siri**: an App Intent that saves recipe text straight to the current cookbook, with no preview
 - **Import Cookbooks**: Import entire cookbooks with all recipes and categories
 - **Export Recipes**: Share individual recipes as files
@@ -235,13 +235,19 @@ Add these keys if needed:
 2. Open it with the Cookbook app
 3. Recipe is added to your current cookbook
 
+**Import Recipe:** the + menu has two items, **New Recipe** and **Import Recipe**. Import Recipe's sheet
+is a grid of boxes, one for each way in: **Link or Text** (marked when something new is copied; its page
+has Apple's Paste button, which iOS doesn't ask to allow, and a field), **Camera**, **Photos**, **File**
+and **AI Assistant**. Over them, until a recipe has come in through the share sheet, a card shows the
+share sheet, the quickest way in, and how to bring Cookbo into its first four apps.
+
 **Import Recipe Text:**
 1. Ask an AI assistant for a recipe as you normally would; no special prompt is needed
-2. Copy its reply and choose **+ › Add from Clipboard**, share it to Cookbo, or tap a `cookbo.app/add` link it writes
+2. Share its reply to Cookbo, copy it and paste it in **+ › Import Recipe › Link or Text**, or tap a `cookbo.app/add` link it writes
 3. Check the preview and save
 
-**Add from Camera** (devices with Apple Intelligence; **Add from Photo** on a Mac):
-1. Tap **+ › Add from Camera**, then **Take Photos** to scan up to four pages, or **Choose Photos** to pick them from your library
+**Photos of cookbook pages** (devices with Apple Intelligence):
+1. Tap **+ › Import Recipe**, then **Camera** to scan up to four pages, or **Photos** to pick them from your library (the Mac has Photos only)
 2. Cookbo reads the text on the device and Apple's on-device model sorts it into a recipe, keeping the page's own words
 3. Check any line marked ⚠︎ against the photo (often a ¼ read for a ¾), then save
 

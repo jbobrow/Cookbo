@@ -33,7 +33,7 @@ enum RecipeTextImporter {
             case .tooLong:
                 return "This is too long to be one recipe."
             case .noRecipe:
-                return "Couldn't find ingredients or steps in this text."
+                return RecipeParserCore.noRecipeMessage
             }
         }
     }

@@ -294,12 +294,13 @@ recipe through one importer, `Shared/RecipeTextImporter.swift`, shared by
 the app and the share extension.
 
 ```
-Share sheet (text or .md)      Add from Clipboard / Add from File /
+Share sheet (text or .md)      Import Recipe: Paste or File /
         ↓                      opening a file / cookbook://import?text=
 ShareViewController                          ↓
   SharedRecipe.load()          RecipeStore.pendingImportText
         ↓                                    ↓
-ShareExtensionView             ImportRecipeFromURLView
+ShareExtensionView             ImportRecipeFromURLView (Paste and File
+                               read straight into the sheet)
         ↘                          ↙
      RecipeTextImporter.importRecipe(fromText:)
         ↓
@@ -325,7 +326,8 @@ which hands the text to the app as `cookbook://import?text=`.
 ### Reading a Recipe from Photos
 
 ```
-PhotosPicker (Add from Photo, shown only when SystemLanguageModel is available)
+Import Recipe: Camera (VNDocumentCamera, iOS) or Photos (PhotosPicker),
+  shown only when SystemLanguageModel is available
         ↓
 PhotoRecipeImporter.recognizeText: Vision, each line with its other readings
         ↓
