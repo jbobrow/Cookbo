@@ -14,7 +14,7 @@ struct PendingRecipeText: Equatable {
     var suggestedTitle: String = ""
 }
 
-/// A file someone hands Cookbo, by picking it in Add from File or opening
+/// A file someone hands Cookbo, by picking it in Import Recipe or opening
 /// it from Files or Finder, sorted by what it holds.
 enum RecipeFile {
     case pdf(URL)
@@ -24,7 +24,7 @@ enum RecipeFile {
 
     static let textExtensions: Set<String> = ["md", "markdown", "txt", "text"]
 
-    /// What Add from File offers. Markdown and text files conform to plain text.
+    /// What Import Recipe's File offers. Markdown and text files conform to plain text.
     static let pickableTypes: [UTType] = [.pdf, .plainText]
 
     /// Nil for a file Cookbo can't read. A text file is read here, while
@@ -56,17 +56,27 @@ enum RecipeFile {
     }
 }
 
-/// The clipboard, for Add from Clipboard.
+/// The clipboard, for pasting into Import Recipe.
 enum Clipboard {
-    /// True when the clipboard holds text that isn't only a link, so it may
-    /// be a recipe. This looks at the kinds of data on the clipboard, not
-    /// the data itself, so iOS shows no paste prompt.
-    static var mayHoldRecipe: Bool {
+    /// True when the clipboard holds text or a link, which may be a recipe
+    /// or lead to one. This looks at the kinds of data on the clipboard,
+    /// not the data itself, so iOS shows no paste prompt.
+    static var hasContent: Bool {
         #if os(macOS)
         let types = NSPasteboard.general.types ?? []
-        return types.contains(.string) && !types.contains(.URL) && !types.contains(.fileURL)
+        return types.contains(.string) || types.contains(.URL)
         #else
-        return UIPasteboard.general.hasStrings && !UIPasteboard.general.hasURLs
+        return UIPasteboard.general.hasStrings || UIPasteboard.general.hasURLs
+        #endif
+    }
+
+    /// Puts text on the clipboard.
+    static func copy(_ text: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
         #endif
     }
 

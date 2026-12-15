@@ -1,5 +1,4 @@
 import SwiftUI
-import PhotosUI
 import UniformTypeIdentifiers
 
 #if os(iOS)
@@ -25,11 +24,6 @@ struct RecipeListView: View {
     @State private var showingImportSheet = false
     @State private var showingImportCookbookSheet = false
     @State private var showingURLImport = false
-    @State private var showingFilePicker = false
-    @State private var showingPhotoPicker = false
-    @State private var showingPageScanner = false
-    @State private var pickedPhotos: [PhotosPickerItem] = []
-    @State private var clipboardMayHoldRecipe = false
     @State private var showingSettings = false
     @State private var showingCookbookSwitcher = false
     @State private var recipesToDelete: IndexSet?
@@ -492,19 +486,14 @@ struct RecipeListView: View {
         ContentUnavailableView {
             Label("No Recipes Yet", systemImage: "book.closed")
         } description: {
-            Text("Write a recipe of your own, or add one you already have from a link, a file or the clipboard.")
+            Text("Write a recipe of your own, or import one from a website, a photo, a file or an AI assistant.")
         } actions: {
             VStack(spacing: 12) {
                 Button("New Recipe") { showingAddRecipe = true }
                     .buttonStyle(.borderedProminent)
-                // The + menu's ways in, and the sample to start with
-                Menu("Add Existing Recipe") {
-                    existingRecipeItems
-                    Divider()
-                    Button(action: { store.addSampleRecipe() }) {
-                        Label("Add Sample Recipe", systemImage: "book")
-                    }
-                }
+                Button("Import Recipe") { showingURLImport = true }
+                    .buttonStyle(.bordered)
+                Button("Add Sample Recipe") { store.addSampleRecipe() }
             }
         }
     }
@@ -649,8 +638,6 @@ struct RecipeListView: View {
                             .keyboardShortcut("n", modifiers: .command)
                             .hidden()
                     )
-                    .background { filePicker }
-                    .background { photoPicker }
             } else {
                 ICloudSetupView()
             }
@@ -662,14 +649,12 @@ struct RecipeListView: View {
             ImportRecipeFromURLView(
                 initialURL: store.pendingImportURL ?? "",
                 initialPDF: store.pendingImportPDF,
-                initialText: store.pendingImportText,
-                initialPhotos: store.pendingImportPhotos ?? []
+                initialText: store.pendingImportText
             )
             .onDisappear {
                 store.pendingImportURL = nil
                 store.pendingImportPDF = nil
                 store.pendingImportText = nil
-                store.pendingImportPhotos = nil
             }
         }
         .onChange(of: store.pendingCookStep) { _, _ in openPendingCookLink() }
@@ -690,16 +675,6 @@ struct RecipeListView: View {
                 showingURLImport = true
             }
         }
-        // Add from Clipboard shows only while the clipboard may hold a recipe
-        .onAppear { clipboardMayHoldRecipe = Clipboard.mayHoldRecipe }
-        .onReceive(NotificationCenter.default.publisher(for: Clipboard.appBecameActive)) { _ in
-            clipboardMayHoldRecipe = Clipboard.mayHoldRecipe
-        }
-        #if os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
-            clipboardMayHoldRecipe = Clipboard.mayHoldRecipe
-        }
-        #endif
         .sheet(isPresented: $showingCookbookSwitcher) {
             CookbookSwitcherView()
         }
@@ -910,99 +885,16 @@ struct RecipeListView: View {
         .accessibilityLabel("Cookbooks")
     }
 
-    /// Add from File picks a PDF, Markdown or text file first, then opens
-    /// the import with it. On a view of its own, since a view keeps only one
-    /// file importer working.
-    private var filePicker: some View {
-        Color.clear
-            .fileImporter(isPresented: $showingFilePicker, allowedContentTypes: RecipeFile.pickableTypes) { result in
-                guard case .success(let url) = result else { return }
-                store.openRecipeFile(url)
-            }
-    }
-
-    /// Add from Camera (Add from Photo on a Mac) picks up to four photos of
-    /// cookbook pages, in order, or on iPhone and iPad scans them.
-    private var photoPicker: some View {
-        Color.clear
-            .photosPicker(isPresented: $showingPhotoPicker, selection: $pickedPhotos,
-                          maxSelectionCount: PhotoRecipeImporter.maxPhotos,
-                          selectionBehavior: .ordered, matching: .images)
-            .onChange(of: pickedPhotos) { _, items in loadPickedPhotos(items) }
-            .onChange(of: store.pendingImportPhotos?.count) { _, count in
-                if count != nil { showingURLImport = true }
-            }
-            #if os(iOS)
-            .fullScreenCover(isPresented: $showingPageScanner) {
-                PageScannerView { pages in store.pendingImportPhotos = pages }
-                    .ignoresSafeArea()
-            }
-            #endif
-    }
-
+    /// Two ways to add: write one, or import one, whose sheet lists every
+    /// way in.
     @ViewBuilder
     private var addMenuItems: some View {
         Button(action: { showingAddRecipe = true }) {
-            Label("New Recipe", systemImage: "plus")
+            Label("New Recipe", systemImage: "square.and.pencil")
         }
-        existingRecipeItems
-    }
-
-    /// The ways to bring in a recipe that already exists somewhere.
-    @ViewBuilder
-    private var existingRecipeItems: some View {
         Button(action: { showingURLImport = true }) {
-            Label("Add from URL", systemImage: "square.and.arrow.down")
+            Label("Import Recipe", systemImage: "square.and.arrow.down")
         }
-        Button(action: { showingFilePicker = true }) {
-            Label("Add from File", systemImage: "doc.text")
-        }
-        if clipboardMayHoldRecipe {
-            Button(action: addFromClipboard) {
-                Label("Add from Clipboard", systemImage: "doc.on.clipboard")
-            }
-        }
-        // Only where Apple's on-device model can sort what the photo shows
-        if PhotoRecipeImporter.isAvailable {
-            #if os(iOS)
-            Menu {
-                if PageScannerView.isSupported {
-                    Button(action: { showingPageScanner = true }) {
-                        Label("Take Photos", systemImage: "camera")
-                    }
-                }
-                Button(action: { showingPhotoPicker = true }) {
-                    Label("Choose Photos", systemImage: "photo.on.rectangle")
-                }
-            } label: {
-                Label("Add from Camera", systemImage: "camera")
-            }
-            #else
-            Button(action: { showingPhotoPicker = true }) {
-                Label("Add from Photo", systemImage: "photo.on.rectangle")
-            }
-            #endif
-        }
-    }
-
-    /// The picked photos, in the order picked, for the import sheet.
-    private func loadPickedPhotos(_ items: [PhotosPickerItem]) {
-        guard !items.isEmpty else { return }
-        pickedPhotos = []
-        Task {
-            var photos: [Data] = []
-            for item in items {
-                if let data = try? await item.loadTransferable(type: Data.self) { photos.append(data) }
-            }
-            if !photos.isEmpty { store.pendingImportPhotos = photos }
-        }
-    }
-
-    /// Reads the clipboard into the import sheet, which says so if it
-    /// isn't a recipe. On iOS the system asks to allow the paste first.
-    private func addFromClipboard() {
-        guard let text = Clipboard.text else { return }
-        store.pendingImportText = PendingRecipeText(text: text)
     }
 
     /// Shows onboarding once, on the first launch of an empty cookbook, and

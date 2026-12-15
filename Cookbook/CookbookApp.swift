@@ -72,12 +72,12 @@ struct CookbookApp: App {
                 }
                 .keyboardShortcut("n", modifiers: .command)
 
-                Button("New Recipe from URL") {
+                Button("Import Recipe…") {
                     recipeStore.shouldShowURLImport = true
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
 
-                Button("New Recipe from Clipboard") {
+                Button("Import Recipe from Clipboard") {
                     // An empty clipboard opens the sheet with its own message
                     recipeStore.pendingImportText = PendingRecipeText(text: Clipboard.text ?? "")
                 }

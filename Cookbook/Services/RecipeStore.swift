@@ -14,10 +14,8 @@ class RecipeStore: ObservableObject {
     /// Recipe text for the import sheet: from the clipboard, a picked file
     /// or a file opened with Cookbo.
     @Published var pendingImportText: PendingRecipeText?
-    /// A PDF for the import sheet, picked or opened with Cookbo.
+    /// A PDF for the import sheet, opened with Cookbo.
     @Published var pendingImportPDF: URL?
-    /// Photos of cookbook pages for the import sheet, from Add from Photo.
-    @Published var pendingImportPhotos: [Data]?
     /// The outcome of a file import, shown as an alert over the recipe list.
     @Published var importAlert: ImportAlert?
     /// Set by a cookbook://cook link (a timer's Live Activity or alert) to
@@ -656,9 +654,8 @@ class RecipeStore: ObservableObject {
 
     // MARK: - Recipe Files
 
-    /// A file picked in Add from File or opened with Cookbo from Files or
-    /// Finder. Recipe text and PDFs open the import sheet; a recipe Cookbo
-    /// exported imports straight away.
+    /// A file opened with Cookbo from Files or Finder. Recipe text and PDFs
+    /// open the import sheet; a recipe Cookbo exported imports straight away.
     func openRecipeFile(_ url: URL) {
         switch RecipeFile(url: url) {
         case .text(let text):

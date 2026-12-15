@@ -69,7 +69,7 @@ enum PhotoRecipeImporter {
         guard !allLines.isEmpty else { throw ImportError.noText }
         #if DEBUG
         for (index, lines) in pages.enumerated() {
-            print("Add from Photo: page \(index + 1) read \(lines.count) lines:\n" + lines.map { "  | \($0.text)" }.joined(separator: "\n"))
+            print("Photo import: page \(index + 1) read \(lines.count) lines:\n" + lines.map { "  | \($0.text)" }.joined(separator: "\n"))
         }
         #endif
 
@@ -89,12 +89,12 @@ enum PhotoRecipeImporter {
             }
             woven.directions = woven.directions.map { fixed($0, isIngredient: false) }
             #if DEBUG
-            print("Add from Photo: read as a page that names its ingredients in its steps: \(woven.ingredients.count) ingredients")
+            print("Photo import: read as a page that names its ingredients in its steps: \(woven.ingredients.count) ingredients")
             #endif
             return PhotoRecipe(recipe: woven, toCheck: toCheck)
         }
         #if DEBUG
-        print("Add from Photo: not a page that names its ingredients in its steps; asking the on-device model")
+        print("Photo import: not a page that names its ingredients in its steps; asking the on-device model")
         #endif
 
         #if canImport(FoundationModels)
@@ -106,7 +106,7 @@ enum PhotoRecipeImporter {
             reading(index)
             let draft = try await OnDevicePhotoReader.draft(from: lines, page: index + 1, of: pages.count)
             #if DEBUG
-            print("Add from Photo: page \(index + 1) draft: title \(draft.title)")
+            print("Photo import: page \(index + 1) draft: title \(draft.title)")
             for group in draft.ingredientGroups {
                 print("  group [\(group.name)]: " + group.ingredients.joined(separator: " | "))
             }
@@ -117,7 +117,7 @@ enum PhotoRecipeImporter {
         }
         let result = PhotoRecipeAssembler.recipe(from: drafted)
         #if DEBUG
-        print("Add from Photo: assembled ingredients:\n" + result.recipe.ingredients.map { "  - \($0)" }.joined(separator: "\n"))
+        print("Photo import: assembled ingredients:\n" + result.recipe.ingredients.map { "  - \($0)" }.joined(separator: "\n"))
         #endif
         guard !result.recipe.ingredients.isEmpty || !result.recipe.directions.isEmpty else { throw ImportError.noRecipe }
         return result
@@ -143,12 +143,12 @@ enum PhotoRecipeImporter {
                 .filter { !$0.isEmpty }
             guard !texts.isEmpty else { return nil }
             #if DEBUG
-            print("Add from Photo: Live Text read:\n" + texts.map { "  > \($0)" }.joined(separator: "\n"))
+            print("Photo import: Live Text read:\n" + texts.map { "  > \($0)" }.joined(separator: "\n"))
             #endif
             return PhotoRecipeAssembler.lines(recognized, inWordsOf: texts.joined(separator: "\n"))
         } catch {
             #if DEBUG
-            print("Add from Photo: Live Text couldn't read the photo: \(error)")
+            print("Photo import: Live Text couldn't read the photo: \(error)")
             #endif
             return nil
         }
@@ -193,7 +193,7 @@ enum PhotoRecipeImporter {
                 lines.append(unsure)
             }
             #if DEBUG
-            print("Add from Photo: unsure line \"\(best.string)\" read again as \(reread.map { "\"\($0.string)\" (\($0.confidence))" })")
+            print("Photo import: unsure line \"\(best.string)\" read again as \(reread.map { "\"\($0.string)\" (\($0.confidence))" })")
             #endif
         }
         return lines
@@ -296,7 +296,7 @@ enum OnDevicePhotoReader {
             )
         } catch let error as LanguageModelSession.GenerationError {
             #if DEBUG
-            print("Add from Photo: on-device model failed on page \(page): \(error)")
+            print("Photo import: on-device model failed on page \(page): \(error)")
             #endif
             switch error {
             case .exceededContextWindowSize: throw PhotoRecipeImporter.ImportError.tooMuchText
@@ -308,7 +308,7 @@ enum OnDevicePhotoReader {
         } catch {
             // The model's errors can arrive bridged from the system, not as GenerationError
             #if DEBUG
-            print("Add from Photo: on-device model failed on page \(page): \(error)")
+            print("Photo import: on-device model failed on page \(page): \(error)")
             #endif
             throw PhotoRecipeImporter.ImportError.unread
         }

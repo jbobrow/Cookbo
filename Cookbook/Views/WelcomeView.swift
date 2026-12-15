@@ -456,7 +456,7 @@ private struct SaveArt: View {
 
 /// The share sheet's row of apps, Cookbo among them. The others are
 /// stand-ins rather than anyone's real icons.
-private struct ShareSheetApps: View {
+struct ShareSheetApps: View {
     enum App: Hashable {
         case cookbo, messages, mail, notes, more
     }
@@ -568,14 +568,21 @@ private struct ShareFirstArt: View {
 }
 
 /// The taps that move Cookbo to the front, as the share sheet words them.
-private struct ShareFirstSteps: View {
+struct ShareFirstSteps: View {
+    /// On a card of its own, as the tour shows it, or bare in a list.
+    var carded = true
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let steps = VStack(alignment: .leading, spacing: 12) {
             step(1, "Tap **More** at the end of the row of apps")
             step(2, "Tap **Edit**")
             step(3, "Tap **+** beside **\(ShareSheetApps.cookboLabel)**, then drag it to the top of Favorites")
         }
-        .artCard()
+        if carded {
+            steps.artCard()
+        } else {
+            steps
+        }
     }
 
     private func step(_ number: Int, _ text: String) -> some View {
@@ -595,7 +602,7 @@ private struct ShareFirstSteps: View {
 /// Opens the real share sheet, with Cookbo in it, to make the change right
 /// there. It shares the sample recipe's page, so tapping Cookbo instead
 /// imports a recipe like any other.
-private struct ShareFirstButton: View {
+struct ShareFirstButton: View {
     var body: some View {
         ShareLink(item: URL(string: SampleRecipe.sourceURL)!,
                   preview: SharePreview(SampleRecipe.title, image: Image("AppIconImage"))) {
