@@ -73,8 +73,10 @@ struct ImportRecipeFromURLView: View {
     /// The photos being read: those the sheet opened with, kept however the
     /// list behind it changes, or those scanned or picked here.
     @State private var initialPhotos: [Data]
-    /// Whether the clipboard holds anything to paste.
+    /// Whether the clipboard holds a recipe, or a link, to paste.
     @State private var canPaste = false
+    /// Whether this person has shared a recipe to Cookbo, and so knows the way.
+    @State private var hasShared = PendingRecipes.hasShared
     @State private var showingScanner = false
     @State private var showingPhotoPicker = false
     @State private var pickedPhotos: [PhotosPickerItem] = []
@@ -105,8 +107,12 @@ struct ImportRecipeFromURLView: View {
                 if !initialPhotos.isEmpty {
                     photosSection
                 } else if parsedRecipe == nil {
-                    // Every way in, the share sheet first since it's the quickest
-                    shareSection
+                    // Every way in that's of use: the share sheet first, as
+                    // the quickest, until it has been used; Paste only when
+                    // there's a recipe to paste
+                    if !hasShared {
+                        shareSection
+                    }
                     if canPaste {
                         pasteSection
                     }
@@ -187,13 +193,14 @@ struct ImportRecipeFromURLView: View {
                 .ignoresSafeArea()
             }
             #endif
-            .onAppear { canPaste = Clipboard.hasContent }
+            .onAppear(perform: checkClipboard)
             .onReceive(NotificationCenter.default.publisher(for: Clipboard.appBecameActive)) { _ in
-                canPaste = Clipboard.hasContent
+                hasShared = PendingRecipes.hasShared
+                checkClipboard()
             }
             #if os(iOS)
             .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
-                canPaste = Clipboard.hasContent
+                checkClipboard()
             }
             #endif
         }
@@ -212,18 +219,18 @@ struct ImportRecipeFromURLView: View {
             #endif
             fetchButton
         } header: {
-            Text("Recipe Link")
+            sectionHeader("Recipe Link")
         }
     }
 
     /// The share sheet, the quickest way in: one tap from the recipe's own
-    /// page, with no link to copy. Shown first, with how to put Cookbo at the
-    /// front of the sheet's row of apps.
+    /// page, with no link to copy. Shown first, with how to bring Cookbo into
+    /// the first four of the sheet's row of apps, which show without scrolling.
     private var shareSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 12) {
                 #if os(iOS)
-                ShareSheetApps(order: [.cookbo, .messages, .mail, .notes, .more], highlightsCookbo: true)
+                ShareSheetApps(order: ShareSheetApps.cookboInReach, highlightsCookbo: true)
                     .padding(.top, 6)
                 #endif
                 VStack(alignment: .leading, spacing: 4) {
@@ -239,7 +246,7 @@ struct ImportRecipeFromURLView: View {
                 }
             }
             #if os(iOS)
-            DisclosureGroup("Put Cookbo First", isExpanded: $showingShareSteps) {
+            DisclosureGroup("Keep Cookbo in Reach", isExpanded: $showingShareSteps) {
                 VStack(alignment: .leading, spacing: 14) {
                     ShareFirstSteps(carded: false)
                     ShareFirstButton()
@@ -248,8 +255,6 @@ struct ImportRecipeFromURLView: View {
                 .padding(.vertical, 6)
             }
             #endif
-        } header: {
-            Text("The Quickest Way")
         }
     }
 
@@ -302,7 +307,7 @@ struct ImportRecipeFromURLView: View {
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
         } header: {
-            Text("Or Bring It In From")
+            sectionHeader("More Ways In")
         }
     }
 
@@ -371,7 +376,7 @@ struct ImportRecipeFromURLView: View {
                 .padding(.vertical, 4)
             }
         } header: {
-            Text(initialPhotos.count > 1 ? "Photos" : "Photo")
+            sectionHeader(initialPhotos.count > 1 ? "Photos" : "Photo")
         } footer: {
             if readingPage != nil {
                 Text("Reading a page takes up to half a minute, all on this device.")
@@ -435,9 +440,9 @@ struct ImportRecipeFromURLView: View {
                 LabeledContent("Cook Time", value: formatDuration(parsed.cookDuration))
             }
         } header: {
-            Text("Preview")
+            sectionHeader("Preview")
         } footer: {
-            if couldHaveShared {
+            if couldHaveShared && !hasShared {
                 #if os(macOS)
                 Text("Next time, skip copying the link: in Safari, click Share, then Import to Cookbo.")
                 #else
@@ -460,7 +465,7 @@ struct ImportRecipeFromURLView: View {
     private func ingredientsPreview(_ parsed: RecipeURLImporter.ParsedRecipe) -> some View {
         if !parsed.ingredients.isEmpty {
             let hasGroupNames = parsed.ingredientGroups.contains { !$0.name.isEmpty }
-            Section("Ingredients") {
+            Section {
                 ForEach(Array(parsed.ingredientGroups.enumerated()), id: \.offset) { _, group in
                     if hasGroupNames && !group.name.isEmpty {
                         Text(group.name)
@@ -471,8 +476,19 @@ struct ImportRecipeFromURLView: View {
                         checkable(ingredient)
                     }
                 }
+            } header: {
+                sectionHeader("Ingredients")
             }
         }
+    }
+
+    /// A section's title, as the rest of the app sets them: in headline
+    /// type, as written, rather than the form's small capitals.
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.headline)
+            .foregroundStyle(Color.primary)
+            .textCase(nil)
     }
 
     /// A line read from a photo, marked when it's worth checking against it.
@@ -493,7 +509,7 @@ struct ImportRecipeFromURLView: View {
     @ViewBuilder
     private func directionsPreview(_ parsed: RecipeURLImporter.ParsedRecipe) -> some View {
         if !parsed.directions.isEmpty {
-            Section("Directions") {
+            Section {
                 ForEach(Array(parsed.directions.enumerated()), id: \.offset) { index, step in
                     HStack(alignment: .top, spacing: 8) {
                         Text("\(index + 1).")
@@ -501,6 +517,8 @@ struct ImportRecipeFromURLView: View {
                         checkable(step)
                     }
                 }
+            } header: {
+                sectionHeader("Directions")
             }
         }
     }
@@ -523,12 +541,17 @@ struct ImportRecipeFromURLView: View {
         fetchRecipe()
     }
 
+    private func checkClipboard() {
+        canPaste = Clipboard.holdsRecipe()
+    }
+
     /// Pasted text: a link to fetch, a Cookbo link with its recipe inside,
     /// or the recipe itself.
     private func paste(_ text: String) {
+        Clipboard.markPasted()
+        canPaste = false
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.contains(where: \.isWhitespace), let url = URL(string: trimmed),
-           let scheme = url.scheme?.lowercased(), ["http", "https", "cookbook"].contains(scheme) {
+        if Clipboard.isLink(trimmed), let url = URL(string: trimmed) {
             switch ImportLink.parse(url) {
             case .text(let recipe):
                 importText(PendingRecipeText(text: recipe))
@@ -787,6 +810,9 @@ private struct AssistantGuideView: View {
                 }
             } header: {
                 Text("For a Tidier Recipe")
+                    .font(.headline)
+                    .foregroundStyle(Color.primary)
+                    .textCase(nil)
             } footer: {
                 Text("End your request with this line. The assistant then writes the recipe as Cookbo reads it best, and may give you a link that opens it here.")
             }

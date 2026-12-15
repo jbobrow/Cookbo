@@ -236,8 +236,9 @@ Add these keys if needed:
 3. Recipe is added to your current cookbook
 
 **Import Recipe:** the + menu has two items, **New Recipe** and **Import Recipe**. Import Recipe's sheet
-leads with the share sheet, the quickest way in, and how to put Cookbo first in it; then **Paste**
-(shown when something is copied), a link field, and tiles for **Camera**, **Photos**, **File** and
+leads with the share sheet, the quickest way in, until a recipe has come in that way, and how to bring Cookbo
+into its first four apps; then **Paste**
+(shown when something copied hasn't been pasted yet; on the Mac, only when it reads as a recipe or a link), a link field, and tiles for **Camera**, **Photos**, **File** and
 **AI Assistant**.
 
 **Import Recipe Text:**

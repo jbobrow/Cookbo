@@ -22,7 +22,7 @@ struct WhatsNew {
             Item(icon: "square.and.arrow.down", title: "Import Recipe",
                  detail: "Tap + and choose Import Recipe for every way in: a link, copied text, a file, photos of a cookbook page or an AI assistant."),
             Item(icon: "square.and.arrow.up", title: "Share to Cookbo",
-                 detail: "Still the quickest: on any recipe page, tap Share, then Cookbo. Import Recipe shows how to put Cookbo first."),
+                 detail: "Still the quickest: on any recipe page, tap Share, then Cookbo. Import Recipe shows how to keep Cookbo in reach."),
             Item(icon: "camera", title: "Cookbook pages",
                  detail: "With Apple Intelligence, photograph a cookbook page, or pick photos of one, and Cookbo reads the recipe on this device, marking any amount worth a second look."),
             Item(icon: "sparkles", title: "Recipes from AI assistants",
